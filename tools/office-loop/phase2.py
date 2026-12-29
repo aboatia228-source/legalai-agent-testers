@@ -51,6 +51,8 @@ def main():
 
     tap(550, 615, 4)                       # «قيد جلسة بالاول»
     shot('30-quick-form.png')
+    tap(540, 688, 1)                       # اسم الموكل (required even without the asterisk)
+    adb('shell', 'input', 'text', 'عميل اختبار'); time.sleep(2)
     tap(540, 886, 1)                       # رقم الدعوى / القضية
     adb('shell', 'input', 'text', '92375'); time.sleep(3)
     shot('31-typed.png')
@@ -64,9 +66,9 @@ def main():
 
     # the sheet's own footer: «قيد الجلسة» (primary, on the left in RTL) and «إلغاء» (right)
     for attempt, spot in enumerate([(243, 2085), (250, 2090)], start=1):
-        tap(*spot, wait=4)
+        tap(*spot, wait=1.5)
         shot(f'35-save-{attempt}.png')
-        time.sleep(8)
+        time.sleep(12)
         s1 = sessions()
         log(f'save attempt {attempt} at {spot}: sessions at the office = {s1} (was {s0})')
         if s1 > s0:
@@ -75,6 +77,8 @@ def main():
             break
         if attempt == 1:
             tap(550, 615, 4)          # reopen the sheet if the first tap closed it
+            tap(540, 688, 1)
+            adb('shell', 'input', 'text', 'عميل اختبار'); time.sleep(1.5)
             tap(540, 886, 1)
             adb('shell', 'input', 'text', '92376'); time.sleep(2)
             for _ in range(3):
