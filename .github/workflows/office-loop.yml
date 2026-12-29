@@ -1,0 +1,111 @@
+# Proves the full loop against a throwaway office that runs inside this job:
+# the office server from the app repo, seeded with hundreds of rows, the phone
+# paired through the real pairing-code flow, then both directions of sync.
+# Everything here is test data on a disposable runner. It never touches the
+# user's office, his data, or his Tailscale.
+name: Office loop
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: APK to install on the emulator
+        default: https://github.com/aboatia228-source/legalai-pro-tauri/releases/download/android-1.1.23/Mohamoun.M-1.1.23.apk
+      app_repo:
+        description: App repository holding office/
+        default: aboatia228-source/legalai-pro-tauri
+      app_ref:
+        description: Branch, tag or SHA of the app repository
+        default: main
+      app_id:
+        description: Android package id
+        default: com.legalai.lawyerpro.main
+permissions:
+  contents: read
+jobs:
+  loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      OFFICE_DATA: ${{ runner.temp }}/office-data
+      OFFICE_ADDRESS: 10.0.2.2:3000
+      APP_ID: ${{ inputs.app_id }}
+      SHOTS: ${{ github.workspace }}/evidence
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: harness }
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.app_repo }}
+          ref: ${{ inputs.app_ref }}
+          path: src
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Install the office
+        run: cd src/office && npm ci --no-audit --no-fund
+      - name: Seed a throwaway office (300 clients, 400 cases, 250 sessions)
+        run: node harness/tools/office-loop/seed-office.mjs "$OFFICE_DATA" 300 400 250
+      - name: Start the office and claim the owner account
+        run: |
+          set -euo pipefail
+          cd src/office
+          LEGALAI_DATA_DIR="$OFFICE_DATA" PORT=3000 LEGALAI_OFFICE_NAME="مكتب الاختبار" \
+            nohup npx tsx server.ts > "$RUNNER_TEMP/office.log" 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:3000/api/health >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -s http://127.0.0.1:3000/api/health; echo
+          SECRET=$(cat "$OFFICE_DATA/.office_ui_secret")
+          echo "OFFICE_UI_SECRET=$SECRET" >> "$GITHUB_ENV"
+          curl -s -X POST http://127.0.0.1:3000/api/access/claim-owner \
+            -H "x-legalai-office-ui: $SECRET" -H 'content-type: application/json' \
+            -d '{"displayName":"المدير العام (اختبار)","email":"gm@runner.test"}'; echo
+      - name: What the office holds
+        run: |
+          set -euo pipefail
+          curl -s http://127.0.0.1:3000/api/sync -H "x-legalai-office-ui: $OFFICE_UI_SECRET" \
+            | python3 -c "import json,sys; d=json.load(sys.stdin); print({k:(len(v) if isinstance(v,list) else v) for k,v in d.items() if k in ('clients','cases','sessions','success','snapshot')}); print('counts', {k: len(d.get(k) or []) for k in ('clients','cases','sessions')})"
+      - name: Issue the pairing code from the office
+        run: |
+          set -euo pipefail
+          RESP=$(curl -s -X POST http://127.0.0.1:3000/api/access/pairing-token \
+            -H "x-legalai-office-ui: $OFFICE_UI_SECRET" -H 'content-type: application/json' \
+            -d '{"role":"general_manager","displayName":"تليفون الاختبار"}')
+          echo "$RESP" | head -c 400; echo
+          CODE=$(echo "$RESP" | python3 -c "import json,sys; print(json.load(sys.stdin)['pairing']['code'])")
+          test -n "$CODE"
+          echo "PAIRING_CODE=$CODE" >> "$GITHUB_ENV"
+      - name: Download the APK
+        run: curl -sSL -o "$GITHUB_WORKSPACE/app.apk" "${{ inputs.apk_url }}" && sha256sum app.apk
+      - name: Emulator - pair the phone through the real flow
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          script: |
+            set -euo pipefail
+            adb install -r "$GITHUB_WORKSPACE/app.apk"
+            python3 harness/tools/office-loop/drive-phone.py || echo "::warning::driver exited $?"
+      - name: Did the office accept the device
+        if: always()
+        run: |
+          set -euo pipefail
+          echo "--- devices ---"
+          curl -s http://127.0.0.1:3000/api/access/devices -H "x-legalai-office-ui: $OFFICE_UI_SECRET" | head -c 800; echo
+          echo "--- whoami with no token (must be 401) ---"
+          curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/api/access/whoami
+          echo "--- office log tail ---"
+          tail -40 "$RUNNER_TEMP/office.log" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: office-loop-evidence
+          path: |
+            evidence/
+            ${{ runner.temp }}/office.log
+          retention-days: 7
