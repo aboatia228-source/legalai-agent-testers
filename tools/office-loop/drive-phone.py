@@ -24,7 +24,11 @@ def sh(cmd, timeout=60):
     return subprocess.run(cmd, shell=isinstance(cmd, str), capture_output=True, text=True, timeout=timeout)
 
 def adb(*args):
-    return sh(['adb', *args]).stdout
+    try:
+        return sh(['adb', *args], timeout=45).stdout
+    except subprocess.TimeoutExpired:
+        log('adb timed out: ' + ' '.join(args))
+        return ''
 
 def dump():
     adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml')
@@ -52,6 +56,10 @@ def texts(nodes):
     return [n['text'] or n['desc'] for n in nodes if (n['text'] or n['desc']).strip()]
 
 def find(nodes, label):
+    """Exact text first: "كود الربط" is also inside the scan button's label."""
+    for n in nodes:
+        if n['text'] == label or n['desc'] == label:
+            return n
     for n in nodes:
         if label in n['text'] or label in n['desc']:
             return n
@@ -79,12 +87,19 @@ def tap(x, y):
 def clear_and_type(x, y, value):
     tap(x, y)
     adb('shell', 'input', 'keyevent', 'KEYCODE_MOVE_END')
-    for _ in range(40):
+    adb('shell', 'input', 'keyevent', 'KEYCODE_CTRL_LEFT+KEYCODE_A') if False else None
+    for _ in range(30):
         adb('shell', 'input', 'keyevent', 'KEYCODE_DEL')
     adb('shell', 'input', 'text', value)
     time.sleep(1.0)
-    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')  # hide the keyboard
-    time.sleep(1.0)
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')  # hide the keyboard, once
+    time.sleep(1.5)
+
+def field_text(nodes, value):
+    for n in nodes:
+        if n['text'] == value:
+            return True
+    return False
 
 def field_below(nodes, label, gap=140):
     n = find(nodes, label)
@@ -96,6 +111,7 @@ def field_below(nodes, label, gap=140):
 def main():
     log(f'package={PKG} address={ADDRESS} code={CODE[:2]}***')
     adb('shell', 'am', 'force-stop', PKG)
+    adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
     adb('shell', 'monkey', '-p', PKG, '-c', 'android.intent.category.LAUNCHER', '1')
     nodes = wait_for('عنوان جهاز المكتب', 60)
     if not find(nodes, 'عنوان جهاز المكتب'):
@@ -118,6 +134,9 @@ def main():
         return 2
     log(f'code field at {pos}')
     clear_and_type(*pos, CODE)
+    nodes = dump()
+    if not field_text(nodes, CODE):
+        log('WARN: the code field does not read back as the code; visible: ' + ' | '.join(texts(nodes))[:300])
     shot('02-filled.png')
 
     nodes = dump()
@@ -147,6 +166,16 @@ def main():
         for n in nodes:
             if (n['text'] or n['desc']).strip():
                 f.write(f"{n['cls']} | {n['text']} | {n['desc']} | [{n['x1']},{n['y1']}][{n['x2']},{n['y2']}]\n")
+    # did the office itself see a device pair? that is the proof, not the screen
+    secret = os.environ.get('OFFICE_UI_SECRET', '')
+    try:
+        import urllib.request
+        req = urllib.request.Request('http://127.0.0.1:3000/api/office/devices', headers={'x-legalai-office-ui': secret})
+        body = urllib.request.urlopen(req, timeout=10).read().decode('utf-8', 'replace')
+        log('office devices: ' + body[:600])
+        open(os.path.join(OUT, 'office-devices.json'), 'w', encoding='utf-8').write(body)
+    except Exception as e:
+        log('could not read the office device list: ' + repr(e))
     with open(os.path.join(OUT, 'drive-log.txt'), 'w', encoding='utf-8') as f:
         f.write('\n'.join(LOG) + '\n')
     return 0 if paired else 3
