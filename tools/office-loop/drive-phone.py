@@ -25,7 +25,7 @@ def sh(cmd, timeout=60):
 
 def adb(*args):
     try:
-        return sh(['adb', *args], timeout=45).stdout
+        return sh(['adb', *args], timeout=20).stdout
     except subprocess.TimeoutExpired:
         log('adb timed out: ' + ' '.join(args))
         return ''
