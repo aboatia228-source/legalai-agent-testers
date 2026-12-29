@@ -349,15 +349,11 @@ jobs:
           OFFICE_ADDRESS: 10.0.2.2:3000
         run: |
           set -euo pipefail
-          python3 - <<'PYEOF'
-          import os
-          src = open('briefs/legalai-runner.md', encoding='utf-8').read()
-          src = src.replace('{{ADDRESS}}', os.environ['OFFICE_ADDRESS'])
-          src = src.replace('{{CODE}}', os.environ['PAIRING_CODE'])
-          src = src.replace('{{MARK}}', 'جلسة اختبار ' + os.environ.get('GITHUB_RUN_ID', ''))
-          open('briefs/runner-brief.md', 'w', encoding='utf-8').write(src)
-          print(src[:400])
-          PYEOF
+          sed -e "s|{{ADDRESS}}|$OFFICE_ADDRESS|g" \
+              -e "s|{{CODE}}|$PAIRING_CODE|g" \
+              -e "s|{{MARK}}|جلسة اختبار $GITHUB_RUN_ID|g" \
+              briefs/legalai-runner.md > briefs/runner-brief.md
+          grep -nE "عنوان جهاز المكتب|كود الربط" briefs/runner-brief.md | head -4
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
