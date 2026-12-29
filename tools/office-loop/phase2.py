@@ -52,15 +52,12 @@ def main():
     tap(550, 615, 4)                       # «قيد جلسة بالاول»
     shot('40-quick-form.png')
     # no typing: the sheet wants a client and a case picked from its own lists
-    tap(540, 800, 3)                       # اسم الموكل
-    shot('41-client-focus.png')
-    tap(540, 940, 3)                       # first client in the list
-    shot('42-client-picked.png')
+    # one dropdown carries both: each case row names its client, so picking a case
+    # fills the client too — no typing, no Arabic through adb
     tap(540, 1060, 3)                      # رقم الدعوى / القضية
-    shot('43-case-focus.png')
-    tap(540, 1200, 3)                      # first case in the list
-    shot('44-case-picked.png')
-
+    shot('41-case-dropdown.png')
+    tap(540, 1090, 3)                      # first case in the list
+    shot('42-case-picked.png')
     for step in range(1, 4):
         adb('shell', 'input', 'swipe', '540', '1700', '540', '900', '400'); time.sleep(2.0)
     shot('45-scrolled.png')
