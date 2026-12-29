@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      OFFICE_DATA: ${{ runner.temp }}/office-data
+      OFFICE_DATA: ${{ github.workspace }}/office-data
       OFFICE_ADDRESS: 10.0.2.2:3000
       APP_ID: ${{ inputs.app_id }}
       SHOTS: ${{ github.workspace }}/evidence
@@ -50,7 +50,7 @@ jobs:
           set -euo pipefail
           cd src/office
           LEGALAI_DATA_DIR="$OFFICE_DATA" PORT=3000 LEGALAI_OFFICE_NAME="مكتب الاختبار" \
-            nohup npx tsx server.ts > "$RUNNER_TEMP/office.log" 2>&1 &
+            nohup npx tsx server.ts > "$GITHUB_WORKSPACE/office.log" 2>&1 &
           for i in $(seq 1 60); do
             if curl -sf http://127.0.0.1:3000/api/health >/dev/null; then break; fi
             sleep 2
@@ -107,5 +107,5 @@ jobs:
           name: office-loop-evidence
           path: |
             evidence/
-            ${{ runner.temp }}/office.log
+            ${{ github.workspace }}/office.log
           retention-days: 7
