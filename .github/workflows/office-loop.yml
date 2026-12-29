@@ -45,6 +45,12 @@ jobs:
         run: cd src/office && npm ci --no-audit --no-fund
       - name: Seed a throwaway office (300 clients, 400 cases, 250 sessions)
         run: node harness/tools/office-loop/seed-office.mjs "$OFFICE_DATA" 300 400 250
+      - name: Create the office UI secret (the server only writes it on demand)
+        run: |
+          set -euo pipefail
+          mkdir -p "$OFFICE_DATA"
+          openssl rand -hex 24 > "$OFFICE_DATA/.office_ui_secret"
+          chmod 600 "$OFFICE_DATA/.office_ui_secret"
       - name: Start the office and claim the owner account
         run: |
           set -euo pipefail
@@ -96,11 +102,11 @@ jobs:
         run: |
           set -euo pipefail
           echo "--- devices ---"
-          curl -s http://127.0.0.1:3000/api/access/devices -H "x-legalai-office-ui: $OFFICE_UI_SECRET" | head -c 800; echo
+          curl -s http://127.0.0.1:3000/api/access/devices -H "x-legalai-office-ui: ${OFFICE_UI_SECRET:-none}" | head -c 800; echo
           echo "--- whoami with no token (must be 401) ---"
           curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/api/access/whoami
           echo "--- office log tail ---"
-          tail -40 "$RUNNER_TEMP/office.log" || true
+          tail -60 "$GITHUB_WORKSPACE/office.log" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
