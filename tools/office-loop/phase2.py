@@ -56,23 +56,22 @@ def main():
     shot('31-typed.png')
     tap(540, 940, 3)                       # take the suggestion (fills client/court/date)
     shot('32-suggestion-taken.png')
-    adb('shell', 'input', 'keyevent', '111'); time.sleep(1.5)   # ESC: close the keyboard
-    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.5)
-    shot('33-keyboard-closed.png')
 
-    for attempt in (1, 2, 3):
-        swipe(1900, 900); swipe(1900, 900)
-        shot(f'34-scrolled-{attempt}.png')
-        tap(540, 2130, 4)
-        shot(f'35-after-save-{attempt}.png')
-        time.sleep(8)
+    # no ESC and no BACK: on this sheet a BACK closes the whole form and the session is lost
+    for step in range(1, 4):
+        adb('shell', 'input', 'swipe', '540', '1700', '540', '900', '400'); time.sleep(1.5)
+        shot(f'34-scrolled-{step}.png')
+
+    for y in (1900, 1750, 2050, 1600):
+        tap(540, y, 3)
+        shot(f'35-tap-{y}.png')
+        time.sleep(6)
         s1 = sessions()
-        log(f'attempt {attempt}: sessions at the office = {s1} (was {s0})')
+        log(f'tap at y={y}: sessions at the office = {s1} (was {s0})')
         if s1 > s0:
             log('phone -> office: ARRIVED')
+            shot('36-saved.png')
             break
-    else:
-        log('phone -> office: not seen at the office')
 
     open(os.path.join(OUT, 'phase2-log.txt'), 'w', encoding='utf-8').write('\n'.join(LOG) + '\n')
     return 0
