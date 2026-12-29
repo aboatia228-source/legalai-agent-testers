@@ -50,40 +50,31 @@ def main():
     log(f'sessions at the office before: {s0}')
 
     tap(550, 615, 4)                       # «قيد جلسة بالاول»
-    shot('30-quick-form.png')
-    tap(540, 688, 1)                       # اسم الموكل (required even without the asterisk)
-    adb('shell', 'input', 'text', 'عميل اختبار'); time.sleep(2)
-    tap(540, 886, 1)                       # رقم الدعوى / القضية
-    adb('shell', 'input', 'text', '92375'); time.sleep(3)
-    shot('31-typed.png')
-    tap(540, 940, 3)                       # take the suggestion (fills client/court/date)
-    shot('32-suggestion-taken.png')
+    shot('40-quick-form.png')
+    # no typing: the sheet wants a client and a case picked from its own lists
+    tap(540, 800, 3)                       # اسم الموكل
+    shot('41-client-focus.png')
+    tap(540, 940, 3)                       # first client in the list
+    shot('42-client-picked.png')
+    tap(540, 1060, 3)                      # رقم الدعوى / القضية
+    shot('43-case-focus.png')
+    tap(540, 1200, 3)                      # first case in the list
+    shot('44-case-picked.png')
 
-    # no ESC and no BACK: on this sheet a BACK closes the whole form and the session is lost
     for step in range(1, 4):
-        adb('shell', 'input', 'swipe', '540', '1700', '540', '900', '400'); time.sleep(1.5)
-        shot(f'34-scrolled-{step}.png')
-
-    # the sheet's own footer: «قيد الجلسة» (primary, on the left in RTL) and «إلغاء» (right)
-    for attempt, spot in enumerate([(243, 2085), (250, 2090)], start=1):
+        adb('shell', 'input', 'swipe', '540', '1700', '540', '900', '400'); time.sleep(2.0)
+    shot('45-scrolled.png')
+    time.sleep(3)                          # let the scroll settle before tapping
+    for attempt, spot in enumerate([(243, 2085), (243, 2085)], start=1):
         tap(*spot, wait=1.5)
-        shot(f'35-save-{attempt}.png')
+        shot(f'46-save-{attempt}.png')
         time.sleep(12)
         s1 = sessions()
         log(f'save attempt {attempt} at {spot}: sessions at the office = {s1} (was {s0})')
         if s1 > s0:
             log('phone -> office: ARRIVED')
-            shot('36-saved.png')
+            shot('47-saved.png')
             break
-        if attempt == 1:
-            tap(550, 615, 4)          # reopen the sheet if the first tap closed it
-            tap(540, 688, 1)
-            adb('shell', 'input', 'text', 'عميل اختبار'); time.sleep(1.5)
-            tap(540, 886, 1)
-            adb('shell', 'input', 'text', '92376'); time.sleep(2)
-            for _ in range(3):
-                adb('shell', 'input', 'swipe', '540', '1700', '540', '900', '400'); time.sleep(1.2)
-            shot('34b-scrolled-again.png')
 
     open(os.path.join(OUT, 'phase2-log.txt'), 'w', encoding='utf-8').write('\n'.join(LOG) + '\n')
     return 0
