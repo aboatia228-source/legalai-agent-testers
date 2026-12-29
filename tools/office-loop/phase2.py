@@ -20,21 +20,21 @@ def log(m):
     line = f'[{time.strftime("%H:%M:%S")}] {m}'
     print(line, flush=True); LOG.append(line)
 
-def adb(*a, t=45):
+def adb(*a, t=15):
     try:
         return subprocess.run(['adb', *a], capture_output=True, text=True, timeout=t).stdout
     except subprocess.TimeoutExpired:
         log('adb timed out: ' + ' '.join(a)); return ''
 
-def dump(retries=4):
+def dump(retries=2):
     xml = ''
     for attempt in range(retries):
-        adb('shell', 'uiautomator', 'dump', '/sdcard/ui2.xml', t=60)
-        xml = adb('exec-out', 'cat', '/sdcard/ui2.xml', t=60)
+        adb('shell', 'uiautomator', 'dump', '/sdcard/ui2.xml', t=20)
+        xml = adb('exec-out', 'cat', '/sdcard/ui2.xml', t=15)
         if '<node' in xml:
             break
         log(f'dump attempt {attempt + 1} came back empty ({len(xml)} bytes)')
-        time.sleep(4)
+        time.sleep(2)
     nodes = []
     try: root = ET.fromstring(xml)
     except Exception: return nodes
@@ -84,6 +84,11 @@ def main():
     log(f'sessions at the office before: {len(before)}')
 
     quick = find(nodes, 'قيد جلسة') or find(nodes, 'قيد جلسه')
+    if not quick and not nodes:
+        log('no UI tree at all; tapping the quick-session button by its place on the home screen')
+        adb('shell', 'input', 'tap', '550', '615'); time.sleep(4)
+        shot('10c-quick-by-coordinates.png')
+        quick = {'x1': 0, 'y1': 0, 'x2': 0, 'y2': 0}
     if not quick:
         log('no quick-session button on the home screen; going through the sessions tab')
         shot('10-home.png')
@@ -102,7 +107,9 @@ def main():
         if not quick:
             log('FAIL: no add-session control; visible: ' + ' | '.join([n['text'] for n in nodes if n['text']])[:400])
             return 2
-    tap_node(quick); time.sleep(3)
+    if quick['x2'] or quick['y2']:
+        tap_node(quick)
+    time.sleep(3)
     shot('11-session-form.png')
     nodes = dump()
     open(os.path.join(OUT, 'session-form-tree.txt'), 'w', encoding='utf-8').write(
