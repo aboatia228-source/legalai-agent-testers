@@ -26,9 +26,15 @@ def adb(*a, t=45):
     except subprocess.TimeoutExpired:
         log('adb timed out: ' + ' '.join(a)); return ''
 
-def dump():
-    adb('shell', 'uiautomator', 'dump', '/sdcard/ui2.xml')
-    xml = adb('exec-out', 'cat', '/sdcard/ui2.xml')
+def dump(retries=4):
+    xml = ''
+    for attempt in range(retries):
+        adb('shell', 'uiautomator', 'dump', '/sdcard/ui2.xml', t=60)
+        xml = adb('exec-out', 'cat', '/sdcard/ui2.xml', t=60)
+        if '<node' in xml:
+            break
+        log(f'dump attempt {attempt + 1} came back empty ({len(xml)} bytes)')
+        time.sleep(4)
     nodes = []
     try: root = ET.fromstring(xml)
     except Exception: return nodes
@@ -77,10 +83,25 @@ def main():
     before = sessions_at_office()
     log(f'sessions at the office before: {len(before)}')
 
-    quick = find(nodes, 'قيد جلسة')
+    quick = find(nodes, 'قيد جلسة') or find(nodes, 'قيد جلسه')
     if not quick:
-        log('FAIL: no quick-session button on the home screen'); shot('10-home.png')
-        return 2
+        log('no quick-session button on the home screen; going through the sessions tab')
+        shot('10-home.png')
+        tab = find(nodes, 'الجلسات')
+        if not tab:
+            log('FAIL: no sessions tab either; visible: ' + ' | '.join([n['text'] for n in nodes if n['text']])[:400])
+            return 2
+        tap_node(tab); time.sleep(4)
+        shot('10b-sessions-tab.png')
+        nodes = dump()
+        open(os.path.join(OUT, 'sessions-tab-tree.txt'), 'w', encoding='utf-8').write(
+            '\n'.join(f"{n['cls']} | {n['text']} | {n['desc']} | [{n['x1']},{n['y1']}][{n['x2']},{n['y2']}]"
+                      for n in nodes if (n['text'] or n['desc']).strip()))
+        quick = (find(nodes, 'جلسة جديدة') or find(nodes, 'إضافة جلسة') or find(nodes, '+')
+                 or find(nodes, 'قيد جلسة') or find(nodes, 'جديد'))
+        if not quick:
+            log('FAIL: no add-session control; visible: ' + ' | '.join([n['text'] for n in nodes if n['text']])[:400])
+            return 2
     tap_node(quick); time.sleep(3)
     shot('11-session-form.png')
     nodes = dump()
