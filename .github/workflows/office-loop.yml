@@ -107,6 +107,8 @@ jobs:
             set -euo pipefail
             adb install -r "$GITHUB_WORKSPACE/app.apk"
             python3 harness/tools/office-loop/drive-phone.py || echo "::warning::driver exited $?"
+            sleep 20
+            python3 harness/tools/office-loop/phase2.py || echo "::warning::phase2 exited $?"
       - name: Did the office accept the device
         if: always()
         run: |
@@ -115,6 +117,8 @@ jobs:
           curl -s http://127.0.0.1:3000/api/office/devices -H "x-legalai-office-ui: ${OFFICE_UI_SECRET:-none}" | head -c 800; echo
           echo "--- whoami with no token (must be 401) ---"
           curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/api/access/whoami
+          echo "--- devices the office has seen syncing ---"
+          grep -o '"source":"device","deviceId":"[^"]*","role":"[^"]*"' "$GITHUB_WORKSPACE/office.log" | sort | uniq -c | head
           echo "--- office log tail ---"
           tail -60 "$GITHUB_WORKSPACE/office.log" || true
       - uses: actions/upload-artifact@v4
