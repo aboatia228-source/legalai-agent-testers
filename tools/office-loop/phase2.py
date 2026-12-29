@@ -62,16 +62,24 @@ def main():
         adb('shell', 'input', 'swipe', '540', '1700', '540', '900', '400'); time.sleep(1.5)
         shot(f'34-scrolled-{step}.png')
 
-    for y in (1900, 1750, 2050, 1600):
-        tap(540, y, 3)
-        shot(f'35-tap-{y}.png')
-        time.sleep(6)
+    # the sheet's own footer: «قيد الجلسة» (primary, on the left in RTL) and «إلغاء» (right)
+    for attempt, spot in enumerate([(243, 2085), (250, 2090)], start=1):
+        tap(*spot, wait=4)
+        shot(f'35-save-{attempt}.png')
+        time.sleep(8)
         s1 = sessions()
-        log(f'tap at y={y}: sessions at the office = {s1} (was {s0})')
+        log(f'save attempt {attempt} at {spot}: sessions at the office = {s1} (was {s0})')
         if s1 > s0:
             log('phone -> office: ARRIVED')
             shot('36-saved.png')
             break
+        if attempt == 1:
+            tap(550, 615, 4)          # reopen the sheet if the first tap closed it
+            tap(540, 886, 1)
+            adb('shell', 'input', 'text', '92376'); time.sleep(2)
+            for _ in range(3):
+                adb('shell', 'input', 'swipe', '540', '1700', '540', '900', '400'); time.sleep(1.2)
+            shot('34b-scrolled-again.png')
 
     open(os.path.join(OUT, 'phase2-log.txt'), 'w', encoding='utf-8').write('\n'.join(LOG) + '\n')
     return 0
