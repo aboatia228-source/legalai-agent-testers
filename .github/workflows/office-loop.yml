@@ -118,7 +118,7 @@ jobs:
           echo "--- whoami with no token (must be 401) ---"
           curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/api/access/whoami
           echo "--- devices the office has seen syncing ---"
-          grep -o '"source":"device","deviceId":"[^"]*","role":"[^"]*"' "$GITHUB_WORKSPACE/office.log" | sort | uniq -c | head
+          grep -o '"source":"device","deviceId":"[^"]*","role":"[^"]*"' "$GITHUB_WORKSPACE/office.log" | sort | uniq -c | head || true
           echo "--- office log tail ---"
           tail -60 "$GITHUB_WORKSPACE/office.log" || true
       - uses: actions/upload-artifact@v4

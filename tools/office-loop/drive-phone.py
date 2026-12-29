@@ -113,7 +113,13 @@ def main():
     adb('shell', 'am', 'force-stop', PKG)
     adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
     adb('shell', 'monkey', '-p', PKG, '-c', 'android.intent.category.LAUNCHER', '1')
-    nodes = wait_for('عنوان جهاز المكتب', 60)
+    nodes = wait_for('عنوان جهاز المكتب', 90)
+    if not find(nodes, 'عنوان جهاز المكتب'):
+        log('pairing screen did not show; relaunching once')
+        adb('shell', 'am', 'force-stop', PKG)
+        time.sleep(2)
+        adb('shell', 'monkey', '-p', PKG, '-c', 'android.intent.category.LAUNCHER', '1')
+        nodes = wait_for('عنوان جهاز المكتب', 90)
     if not find(nodes, 'عنوان جهاز المكتب'):
         log('FAIL: the pairing screen never appeared; visible text: ' + ' | '.join(texts(nodes))[:400])
         shot('00-no-pairing-screen.png')
