@@ -11,6 +11,12 @@ on:
       apk_sha256:
         description: Expected sha256 of the APK (empty = do not check)
         default: ""
+      apk_run_id:
+        description: Take the APK from this run of the app repo's Android build (used only when apk_url is empty)
+        default: ""
+      apk_artifact:
+        description: Artifact name inside that run (android-apk-main.yml calls it LegalAI-Pro-Main-Android-APK)
+        default: LegalAI-Pro-Main-Android-APK
       screens:
         description: "One target per line: name|action  (start, tap:X,Y, back, wait:MS, swipe:X1,Y1,X2,Y2)"
         default: |
@@ -91,9 +97,31 @@ jobs:
           fi
           curl -s http://127.0.0.1:3000/api/health | python3 -c "import json,sys; d=json.load(sys.stdin); print('office up:', d['store']['clients'], 'clients,', d['store']['cases'], 'cases')"
       - name: Download the APK
+        env:
+          GH_TOKEN: ${{ secrets.APP_REPO_TOKEN || github.token }}
+          APK_URL: ${{ inputs.apk_url }}
+          APK_RUN_ID: ${{ inputs.apk_run_id }}
+          APK_ARTIFACT: ${{ inputs.apk_artifact }}
+          APP_REPO: ${{ inputs.app_repo }}
         run: |
           set -euo pipefail
-          curl -sSL -o "$GITHUB_WORKSPACE/app.apk" "${{ inputs.apk_url }}"
+          if [ -n "$APK_URL" ]; then
+            [ -n "$APK_RUN_ID" ] && echo "::notice::both apk_url and apk_run_id were given: apk_url wins, the run artifact is ignored"
+            curl -sSL -o "$GITHUB_WORKSPACE/app.apk" "$APK_URL"
+          elif [ -n "$APK_RUN_ID" ]; then
+            echo "taking the APK from $APP_REPO run $APK_RUN_ID, artifact $APK_ARTIFACT"
+            rm -rf "$RUNNER_TEMP/apkdl" && mkdir -p "$RUNNER_TEMP/apkdl"
+            gh run download "$APK_RUN_ID" -R "$APP_REPO" -n "$APK_ARTIFACT" -D "$RUNNER_TEMP/apkdl"
+            FOUND=$(find "$RUNNER_TEMP/apkdl" -name '*.apk' | head -1)
+            if [ -z "$FOUND" ]; then
+              for z in $(find "$RUNNER_TEMP/apkdl" -name '*.zip'); do unzip -qo "$z" -d "$RUNNER_TEMP/apkdl/unz" && FOUND=$(find "$RUNNER_TEMP/apkdl/unz" -name '*.apk' | head -1) && [ -n "$FOUND" ] && break; done
+            fi
+            [ -n "$FOUND" ] || { echo "::error::no .apk inside artifact $APK_ARTIFACT of run $APK_RUN_ID"; exit 1; }
+            cp "$FOUND" "$GITHUB_WORKSPACE/app.apk"
+            echo "APK from the run artifact: $(basename "$FOUND")"
+          else
+            echo "::error::give apk_url or apk_run_id"; exit 1
+          fi
           SHA=$(sha256sum "$GITHUB_WORKSPACE/app.apk" | cut -d' ' -f1)
           echo "APK sha256: $SHA"
           echo "APK_SHA=$SHA" >> "$GITHUB_ENV"
