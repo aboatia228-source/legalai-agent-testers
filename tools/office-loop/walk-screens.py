@@ -35,17 +35,24 @@ def shot(path):
         f.write(subprocess.run(['adb', 'exec-out', 'screencap', '-p'], capture_output=True).stdout)
 
 def fingerprint(path):
-    """A cheap fingerprint: Pillow is on the runner; fall back to a byte hash."""
+    """Fingerprint of the content area only: the status bar clock changes every minute
+    and would make every screen look different."""
     try:
         from PIL import Image, ImageStat
-        im = Image.open(path).convert('L').resize((32, 64))
+        im = Image.open(path).convert('L')
+        w, h = im.size
+        im = im.crop((0, int(h * 0.055), w, int(h * 0.93))).resize((32, 64))
         px = list(im.getdata())
-        stat = ImageStat.Stat(im)
-        mean = sum(px) / len(px)
-        return {'hash': hashlib.sha1(bytes(px)).hexdigest()[:16], 'mean': round(mean, 2), 'sd': round(stat.stddev[0], 2)}
+        return {'px': px, 'hash': hashlib.sha1(bytes(px)).hexdigest()[:16],
+                'mean': round(sum(px) / len(px), 2), 'sd': round(ImageStat.Stat(im).stddev[0], 2)}
     except Exception as e:
         data = open(path, 'rb').read()
-        return {'hash': hashlib.sha1(data).hexdigest()[:16], 'mean': None, 'sd': None, 'note': repr(e)}
+        return {'px': None, 'hash': hashlib.sha1(data).hexdigest()[:16], 'mean': None, 'sd': None, 'note': repr(e)}
+
+def changed_fraction(a, b):
+    if not a or not b:
+        return 1.0
+    return sum(1 for x, y in zip(a, b) if abs(x - y) > 12) / len(a)
 
 def focused_package():
     out = adb('shell', 'dumpsys', 'window', 'displays')
@@ -105,13 +112,15 @@ def main():
             reason = f'the app is not in front after the action (focused: {fg})'
         elif fp.get('sd') is not None and fp['sd'] < 2:
             reason = 'the screenshot is blank'
-        elif prev and fp['hash'] == prev and not action.startswith('wait:'):
-            reason = 'the screen did not change: the tap opened nothing'
+        elif prev is not None and not action.startswith('wait:'):
+            moved = changed_fraction(prev, fp['px'])
+            if moved < 0.02:
+                reason = f'the screen did not change ({moved * 100:.1f}% of it moved): the tap opened nothing'
         status = 'ok' if not reason else 'failed'
         print(f'[{i}/{len(targets)}] {name}: {status}{(" — " + reason) if reason else ""}', flush=True)
         results.append({'index': i, 'name': name, 'action': action, 'screenshot': path,
                         'status': status, 'reason': reason, 'fingerprint': fp, 'focused': fg})
-        prev = fp['hash']
+        prev = fp['px']
 
     with open(os.path.join(OUT, 'manifest.json'), 'w', encoding='utf-8') as f:
         json.dump({'app': PKG, 'settle_ms': SETTLE, 'screens': results}, f, ensure_ascii=False, indent=2)
