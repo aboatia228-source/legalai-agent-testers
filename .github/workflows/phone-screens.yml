@@ -36,6 +36,10 @@ on:
         description: After pairing, take the office down for this many milliseconds and bring it back while the walk runs (0 = never)
         type: number
         default: 0
+      office_hang_ms:
+        description: "Leave port 3000 open but never answering for this many milliseconds (0 = off). Simulates a hung route rather than a closed one"
+        type: number
+        default: 0
       app_repo:
         description: App repository holding office/
         default: aboatia228-source/legalai-pro-tauri
@@ -59,6 +63,7 @@ jobs:
       SCREENS: ${{ inputs.screens }}
       PAIR: ${{ inputs.pair }}
       OFFICE_OFFLINE_MS: ${{ inputs.office_offline_ms }}
+      OFFICE_HANG_MS: ${{ inputs.office_hang_ms }}
       SETTLE_MS: ${{ inputs.settle_ms }}
       STABLE_MS: ${{ inputs.stable_ms }}
     steps:

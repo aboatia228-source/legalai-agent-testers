@@ -22,6 +22,15 @@ if [ "${OFFICE_OFFLINE_MS:-0}" -gt 0 ] 2>/dev/null; then
     >> "$GITHUB_WORKSPACE/office.log" 2>&1 &
 fi
 
+if [ "${OFFICE_HANG_MS:-0}" -gt 0 ] 2>/dev/null; then
+  # مسار معلّق مش مقفول: البورت بيستقبل وما بيردش، فالتطبيق بيقعد مستني
+  # لحد ما الـtimeout بتاعه يخلص بدل ما يفشل على طول.
+  echo "hanging the office for ${OFFICE_HANG_MS} ms; the walk starts while it hangs"
+  bash "$ROOT/tools/office-loop/office-control.sh" hang
+  setsid bash -c "sleep $((OFFICE_HANG_MS / 1000)); bash '$ROOT/tools/office-loop/office-control.sh' up" \
+    >> "$GITHUB_WORKSPACE/office.log" 2>&1 &
+fi
+
 python3 "$ROOT/tools/office-loop/walk-screens.py"
 WALK=$?
 echo "walker exit: $WALK"
