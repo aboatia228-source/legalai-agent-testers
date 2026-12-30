@@ -4,6 +4,7 @@
 SCREENS: one target per line, `name|action`. Actions:
   start            bring the app to the front
   tap:X,Y          tap a point
+  stop             force-stop the app (a real cold start when the next action is start)
   none             touch nothing, just record the screen as it is
   back             KEYCODE_BACK
   wait:MS          wait
@@ -94,6 +95,10 @@ def do(action):
         # Bring the app to the front. Force-stopping first would put it back on the
         # splash and the office takes longer to load than any sensible settle wait.
         adb('shell', 'monkey', '-p', PKG, '-c', 'android.intent.category.LAUNCHER', '1')
+        return True
+    if a == 'stop':
+        adb('shell', 'am', 'force-stop', PKG)
+        time.sleep(1)
         return True
     if a == 'none':
         return True

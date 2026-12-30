@@ -18,7 +18,7 @@ on:
         description: Artifact name inside that run (android-apk-main.yml calls it LegalAI-Pro-Main-Android-APK)
         default: LegalAI-Pro-Main-Android-APK
       screens:
-        description: "One target per line: name|action  (start, tap:X,Y, back, wait:MS, swipe:X1,Y1,X2,Y2, none)"
+        description: "One target per line: name|action  (start, stop, tap:X,Y, back, wait:MS, swipe:X1,Y1,X2,Y2, none)"
         default: |
           الرئيسية|start
           شيت-قيد-جلسة|tap:550,615
