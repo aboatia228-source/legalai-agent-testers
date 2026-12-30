@@ -100,7 +100,7 @@ jobs:
             test -n "$CODE"
             echo "PAIRING_CODE=$CODE" >> "$GITHUB_ENV"
           fi
-          curl -s http://127.0.0.1:3000/api/health | python3 -c "import json,sys; d=json.load(sys.stdin); print('office up:', d['store']['clients'], 'clients,', d['store']['cases'], 'cases')"
+          curl -s -H "x-legalai-office-ui: $SECRET" http://127.0.0.1:3000/api/health | python3 -c "import json,sys; d=json.load(sys.stdin); s=d.get('store') or {}; print('office up:', s.get('clients'), 'clients,', s.get('cases'), 'cases') if s else print('office health answered without a store block, body:', json.dumps(d, ensure_ascii=False)[:400])"
       - name: Download the APK
         env:
           GH_TOKEN: ${{ secrets.APP_REPO_TOKEN || github.token }}
