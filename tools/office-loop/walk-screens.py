@@ -2,7 +2,7 @@
 """Walks a list of screen targets on the emulator and saves one screenshot per target.
 
 SCREENS: one target per line, `name|action`. Actions:
-  start            launch (or relaunch) the app
+  start            bring the app to the front
   tap:X,Y          tap a point
   none             touch nothing, just record the screen as it is
   back             KEYCODE_BACK
@@ -21,7 +21,7 @@ import hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
 PKG = os.environ.get('APP_ID', 'com.legalai.lawyerpro.main')
 OUT = os.environ.get('SHOTS', 'evidence')
 SETTLE = int(os.environ.get('SETTLE_MS', '2500'))
-STABLE_MS = int(os.environ.get('STABLE_MS', '15000'))
+STABLE_MS = int(os.environ.get('STABLE_MS', '30000'))
 RAW = os.environ.get('SCREENS', '').strip()
 os.makedirs(OUT, exist_ok=True)
 
@@ -91,8 +91,8 @@ def focused_package():
 def do(action):
     a = action.strip()
     if a == 'start':
-        adb('shell', 'am', 'force-stop', PKG)
-        time.sleep(1)
+        # Bring the app to the front. Force-stopping first would put it back on the
+        # splash and the office takes longer to load than any sensible settle wait.
         adb('shell', 'monkey', '-p', PKG, '-c', 'android.intent.category.LAUNCHER', '1')
         return True
     if a == 'none':

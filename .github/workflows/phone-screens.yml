@@ -27,7 +27,7 @@ on:
         default: "2500"
       stable_ms:
         description: Keep waiting (up to this long) until the screen stops moving, so a splash or a still-loading screen is not mistaken for the target screen
-        default: "15000"
+        default: "30000"
       pair:
         description: Pair the phone with the seeded office before walking the screens
         type: boolean
