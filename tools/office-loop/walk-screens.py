@@ -4,6 +4,7 @@
 SCREENS: one target per line, `name|action`. Actions:
   start            launch (or relaunch) the app
   tap:X,Y          tap a point
+  none             touch nothing, just record the screen as it is
   back             KEYCODE_BACK
   wait:MS          wait
   swipe:X1,Y1,X2,Y2[,MS]   swipe
@@ -15,11 +16,12 @@ A target fails (and the run fails at the end, naming it) when:
 
 Writes evidence/<n>-<slug>.png and evidence/manifest.json.
 """
-import hashlib, json, os, re, subprocess, sys, time
+import hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
 
 PKG = os.environ.get('APP_ID', 'com.legalai.lawyerpro.main')
 OUT = os.environ.get('SHOTS', 'evidence')
 SETTLE = int(os.environ.get('SETTLE_MS', '2500'))
+STABLE_MS = int(os.environ.get('STABLE_MS', '15000'))
 RAW = os.environ.get('SCREENS', '').strip()
 os.makedirs(OUT, exist_ok=True)
 
@@ -50,18 +52,28 @@ def fingerprint(path):
         return {'px': None, 'hash': hashlib.sha1(data).hexdigest()[:16], 'mean': None, 'sd': None, 'note': repr(e)}
 
 def capture(path):
-    """Screenshot after the settle wait. A cold app start paints late, so a blank
-    frame is retaken a few times instead of being reported as a failed screen."""
+    """Keep a frame the app has stopped moving on.
+
+    A cold start paints a splash, then the office loads, then the screen sits
+    still. Comparing two screenshots taken while that is happening says
+    nothing about whether a tap opened anything, so wait for two frames in a
+    row that match, and treat the second one as the screen."""
+    tmp = os.path.join(tempfile.gettempdir(), 'frame.png')
     time.sleep(SETTLE / 1000)
-    shot(path)
-    fp = fingerprint(path)
-    for _ in range(8):
-        if fp.get('sd') is None or fp['sd'] >= 2:
-            break
+    deadline = time.time() + STABLE_MS / 1000
+    shot(tmp)
+    prev = fingerprint(tmp)
+    while time.time() < deadline:
         time.sleep(0.9)
-        shot(path)
-        fp = fingerprint(path)
-    return fp
+        shot(tmp)
+        cur = fingerprint(tmp)
+        if prev.get('px') and cur.get('px') and changed_fraction(prev['px'], cur['px']) < 0.01:
+            shutil.copyfile(tmp, path)
+            return cur
+        prev = cur
+    print(f'  the screen kept moving for {STABLE_MS} ms; keeping the last frame', flush=True)
+    shutil.copyfile(tmp, path)
+    return prev
 
 def changed_fraction(a, b):
     if not a or not b:
@@ -82,6 +94,8 @@ def do(action):
         adb('shell', 'am', 'force-stop', PKG)
         time.sleep(1)
         adb('shell', 'monkey', '-p', PKG, '-c', 'android.intent.category.LAUNCHER', '1')
+        return True
+    if a == 'none':
         return True
     if a == 'back':
         adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); return True

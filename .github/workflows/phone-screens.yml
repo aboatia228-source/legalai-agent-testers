@@ -18,13 +18,16 @@ on:
         description: Artifact name inside that run (android-apk-main.yml calls it LegalAI-Pro-Main-Android-APK)
         default: LegalAI-Pro-Main-Android-APK
       screens:
-        description: "One target per line: name|action  (start, tap:X,Y, back, wait:MS, swipe:X1,Y1,X2,Y2)"
+        description: "One target per line: name|action  (start, tap:X,Y, back, wait:MS, swipe:X1,Y1,X2,Y2, none)"
         default: |
           الرئيسية|start
           شيت-قيد-جلسة|tap:550,615
       settle_ms:
         description: Milliseconds to let each screen settle before the screenshot
         default: "2500"
+      stable_ms:
+        description: Keep waiting (up to this long) until the screen stops moving, so a splash or a still-loading screen is not mistaken for the target screen
+        default: "15000"
       pair:
         description: Pair the phone with the seeded office before walking the screens
         type: boolean
@@ -52,6 +55,7 @@ jobs:
       SCREENS: ${{ inputs.screens }}
       PAIR: ${{ inputs.pair }}
       SETTLE_MS: ${{ inputs.settle_ms }}
+      STABLE_MS: ${{ inputs.stable_ms }}
     steps:
       - uses: actions/checkout@v4
         with: { path: harness }
