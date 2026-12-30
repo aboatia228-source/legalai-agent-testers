@@ -11,6 +11,12 @@ SCREENS: one target per line, `name|action`. Actions:
   wait:MS          wait
   swipe:X1,Y1,X2,Y2[,MS]   swipe
 
+A third field per line is an optional condition: `waitlog:PATTERN`. The run waits
+(up to stable_ms) for that line to appear in logcat before the screenshot, and the
+target fails when it never appears. Use it for the app's own boot markers
+(prep-hidden = the shell painted, not the splash) so a still-loading screen is
+never accepted as the target screen.
+
 A target fails (and the run fails at the end, naming it) when:
   - the app is not the focused window after the action, or
   - the screen did not change from the previous one (the tap did nothing), or
@@ -94,6 +100,21 @@ def app_pid():
     """PID العملية نفسها: لو رجعت فاضية يبقى التطبيق مش شغال أصلًا."""
     return adb('shell', 'pidof', PKG).strip()
 
+def logcat_has(pattern):
+    """هل السطر ده ظهر في logcat من بداية التشغيل؟ علامات الإقلاع بيكتبها
+    التطبيق بنفسه، فهي دليل إن الشاشة اللي بنصورها هي شاشة البرنامج فعلًا."""
+    out = adb('logcat', '-d', '-v', 'brief')
+    return re.search(pattern, out) is not None
+
+def wait_for_log(pattern, deadline_s):
+    """بنستنى العلامة لحد المهلة، وبنسجّل إنها ما جتش بدل ما نصور أي حاجة."""
+    deadline = time.time() + deadline_s
+    while time.time() < deadline:
+        if logcat_has(pattern):
+            return True
+        time.sleep(1.0)
+    return logcat_has(pattern)
+
 def do(action):
     a = action.strip()
     if a == 'start':
@@ -134,8 +155,11 @@ def main():
         line = line.strip()
         if not line or line.startswith('#'):
             continue
-        name, _, action = line.partition('|')
-        targets.append((name.strip(), (action or 'wait:0').strip()))
+        fields = line.split('|')
+        name = fields[0].strip()
+        action = (fields[1] if len(fields) > 1 else 'wait:0').strip() or 'wait:0'
+        conditions = [f.strip() for f in fields[2:] if f.strip()]
+        targets.append((name, action, conditions))
     if not targets:
         print('::error::no screen targets given'); return 2
 
@@ -144,7 +168,7 @@ def main():
     # وstop هو الوحيد اللي بيسمح بغيابه. أي لقطة تانية — حتى wait — لازم
     # تلاقي التطبيق على الشاشة، وإلا الشاشة اللي بنصورها مش شاشتنا.
     expect_app = True
-    for i, (name, action) in enumerate(targets, start=1):
+    for i, (name, action, conditions) in enumerate(targets, start=1):
         path = os.path.join(OUT, f'{i:02d}-{slug(name)}.png')
         ok = do(action)
         a = action.strip()
@@ -152,12 +176,22 @@ def main():
             expect_app = True
         elif a == 'stop':
             expect_app = False
+        # شرط السجل: بنستنى علامة الإقلاع قبل اللقطة. من غيرها الصورة ممكن
+        # تكون سبلاش والمشّاء يقبلها كأنها الشاشة المطلوبة.
+        log_missing = ''
+        for cond in conditions:
+            if cond.startswith('waitlog:'):
+                pattern = cond[len('waitlog:'):].strip()
+                if not wait_for_log(pattern, STABLE_MS / 1000):
+                    log_missing = f'log marker "{pattern}" never appeared within {STABLE_MS} ms'
         fp = capture(path)
         fg = focused_package()
         pid = app_pid()
         step_only = a.startswith('wait:') or a == 'stop'
         reason = ''
-        if not ok:
+        if log_missing:
+            reason = log_missing
+        elif not ok:
             reason = f'unknown action "{action}"'
         elif a == 'stop':
             reason = ''
