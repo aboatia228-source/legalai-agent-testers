@@ -6,13 +6,13 @@ on:
   workflow_dispatch:
     inputs:
       apk_url:
-        description: APK to install (a release asset URL, or any https URL to a build artifact)
+        description: APK to install (a release asset URL, or any https URL). Used only when apk_run_id is empty
         default: https://github.com/aboatia228-source/legalai-pro-tauri/releases/download/android-1.1.23/Mohamoun.M-1.1.23.apk
       apk_sha256:
         description: Expected sha256 of the APK (empty = do not check)
         default: ""
       apk_run_id:
-        description: Take the APK from this run of the app repo's Android build (used only when apk_url is empty)
+        description: Take the APK from this run of the app repo's Android build. Wins over apk_url whenever it is given
         default: ""
       apk_artifact:
         description: Artifact name inside that run (android-apk-main.yml calls it LegalAI-Pro-Main-Android-APK)
@@ -110,10 +110,9 @@ jobs:
           APP_REPO: ${{ inputs.app_repo }}
         run: |
           set -euo pipefail
-          if [ -n "$APK_URL" ]; then
-            [ -n "$APK_RUN_ID" ] && echo "::notice::both apk_url and apk_run_id were given: apk_url wins, the run artifact is ignored"
-            curl -sSL -o "$GITHUB_WORKSPACE/app.apk" "$APK_URL"
-          elif [ -n "$APK_RUN_ID" ]; then
+          SOURCE=""
+          if [ -n "$APK_RUN_ID" ]; then
+            if [ -n "$APK_URL" ]; then echo "::notice::both apk_run_id and apk_url were given: the run artifact wins, apk_url is ignored"; fi
             echo "taking the APK from $APP_REPO run $APK_RUN_ID, artifact $APK_ARTIFACT"
             rm -rf "$RUNNER_TEMP/apkdl" && mkdir -p "$RUNNER_TEMP/apkdl"
             gh run download "$APK_RUN_ID" -R "$APP_REPO" -n "$APK_ARTIFACT" -D "$RUNNER_TEMP/apkdl"
@@ -123,12 +122,17 @@ jobs:
             fi
             [ -n "$FOUND" ] || { echo "::error::no .apk inside artifact $APK_ARTIFACT of run $APK_RUN_ID"; exit 1; }
             cp "$FOUND" "$GITHUB_WORKSPACE/app.apk"
-            echo "APK from the run artifact: $(basename "$FOUND")"
+            SOURCE="artifact $APK_ARTIFACT of $APP_REPO run $APK_RUN_ID ($(basename "$FOUND"))"
+          elif [ -n "$APK_URL" ]; then
+            curl -sSL -o "$GITHUB_WORKSPACE/app.apk" "$APK_URL"
+            SOURCE="apk_url $APK_URL"
           else
-            echo "::error::give apk_url or apk_run_id"; exit 1
+            echo "::error::give apk_run_id or apk_url"; exit 1
           fi
           SHA=$(sha256sum "$GITHUB_WORKSPACE/app.apk" | cut -d' ' -f1)
-          echo "APK sha256: $SHA"
+          echo "::notice title=APK installed::$SOURCE — sha256 $SHA"
+          echo "APK from: $SOURCE" >> "$GITHUB_STEP_SUMMARY"
+          echo "APK sha256: $SHA" >> "$GITHUB_STEP_SUMMARY"
           echo "APK_SHA=$SHA" >> "$GITHUB_ENV"
           if [ -n "${{ inputs.apk_sha256 }}" ] && [ "$SHA" != "${{ inputs.apk_sha256 }}" ]; then
             echo "::error::the APK is not the one asked for: got $SHA, expected ${{ inputs.apk_sha256 }}"; exit 1
