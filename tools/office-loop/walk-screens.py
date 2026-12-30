@@ -4,7 +4,8 @@
 SCREENS: one target per line, `name|action`. Actions:
   start            bring the app to the front
   tap:X,Y          tap a point
-  stop             force-stop the app (a real cold start when the next action is start)
+  stop             force-stop the app (a real cold start when the next action is start).
+                   A step, not a screen: it is not judged on the app being in front.
   none             touch nothing, just record the screen as it is
   back             KEYCODE_BACK
   wait:MS          wait
@@ -136,14 +137,17 @@ def main():
         ok = do(action)
         fp = capture(path)
         fg = focused_package()
+        # A step is not a screen: waiting and stopping are allowed to leave the app
+        # out of the foreground, and a stop is supposed to change the screen.
+        step_only = action.startswith('wait:') or action == 'stop'
         reason = ''
         if not ok:
             reason = f'unknown action "{action}"'
-        elif fg and PKG not in fg:
+        elif not step_only and fg and PKG not in fg:
             reason = f'the app is not in front after the action (focused: {fg})'
-        elif fp.get('sd') is not None and fp['sd'] < 2:
+        elif not step_only and fp.get('sd') is not None and fp['sd'] < 2:
             reason = 'the screenshot is blank'
-        elif prev is not None and not action.startswith('wait:'):
+        elif prev is not None and not step_only:
             moved = changed_fraction(prev, fp['px'])
             if moved < 0.02:
                 reason = f'the screen did not change ({moved * 100:.1f}% of it moved): the tap opened nothing'
