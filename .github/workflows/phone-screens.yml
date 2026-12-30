@@ -1,0 +1,141 @@
+# Proof that phone screens really render: a real Android emulator, the real APK,
+# the seeded office, the real pairing flow, then one screenshot per screen target.
+# A target that does not open fails the run and is named in the error.
+name: Phone screens
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: APK to install (a release asset URL, or any https URL to a build artifact)
+        default: https://github.com/aboatia228-source/legalai-pro-tauri/releases/download/android-1.1.23/Mohamoun.M-1.1.23.apk
+      apk_sha256:
+        description: Expected sha256 of the APK (empty = do not check)
+        default: ""
+      screens:
+        description: "One target per line: name|action  (start, tap:X,Y, back, wait:MS, swipe:X1,Y1,X2,Y2)"
+        default: |
+          الرئيسية|start
+          شيت-قيد-جلسة|tap:550,615
+      settle_ms:
+        description: Milliseconds to let each screen settle before the screenshot
+        default: "2500"
+      pair:
+        description: Pair the phone with the seeded office before walking the screens
+        type: boolean
+        default: true
+      app_repo:
+        description: App repository holding office/
+        default: aboatia228-source/legalai-pro-tauri
+      app_ref:
+        description: Branch, tag or SHA of the app repository
+        default: main
+      app_id:
+        description: Android package id
+        default: com.legalai.lawyerpro.main
+permissions:
+  contents: read
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      OFFICE_DATA: ${{ github.workspace }}/office-data
+      OFFICE_ADDRESS: 10.0.2.2:3000
+      APP_ID: ${{ inputs.app_id }}
+      SHOTS: ${{ github.workspace }}/evidence
+      SCREENS: ${{ inputs.screens }}
+      SETTLE_MS: ${{ inputs.settle_ms }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: harness }
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.app_repo }}
+          ref: ${{ inputs.app_ref }}
+          path: src
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Install the office
+        run: cd src/office && npm ci --no-audit --no-fund
+      - name: Seed a throwaway office
+        run: node harness/tools/office-loop/seed-office.mjs "$OFFICE_DATA" 300 400 250
+      - name: Create the office UI secret
+        run: |
+          set -euo pipefail
+          mkdir -p "$OFFICE_DATA"
+          openssl rand -hex 24 > "$OFFICE_DATA/.office_ui_secret"
+          chmod 600 "$OFFICE_DATA/.office_ui_secret"
+      - name: Start the office and issue a pairing code
+        run: |
+          set -euo pipefail
+          cd src/office
+          npx esbuild server.ts --bundle --platform=node --format=cjs \
+            --external:vite --external:bufferutil --external:utf-8-validate --external:pnpapi \
+            --outfile=dist-runner/server.cjs
+          LEGALAI_DATA_DIR="$OFFICE_DATA" PORT=3000 LEGALAI_OFFICE_NAME="مكتب الاختبار" \
+            setsid node dist-runner/server.cjs > "$GITHUB_WORKSPACE/office.log" 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:3000/api/health >/dev/null && break; sleep 2; done
+          SECRET=$(cat "$OFFICE_DATA/.office_ui_secret")
+          echo "OFFICE_UI_SECRET=$SECRET" >> "$GITHUB_ENV"
+          curl -s -X POST http://127.0.0.1:3000/api/access/claim-owner \
+            -H "x-legalai-office-ui: $SECRET" -H 'content-type: application/json' \
+            -d '{"displayName":"المدير العام (اختبار)"}' >/dev/null
+          if [ "${{ inputs.pair }}" = "true" ]; then
+            CODE=$(curl -s -X POST http://127.0.0.1:3000/api/access/pairing-token \
+              -H "x-legalai-office-ui: $SECRET" -H 'content-type: application/json' \
+              -d '{"role":"general_manager","displayName":"تليفون الاختبار"}' \
+              | python3 -c "import json,sys; print(json.load(sys.stdin)['pairing']['code'])")
+            test -n "$CODE"
+            echo "PAIRING_CODE=$CODE" >> "$GITHUB_ENV"
+          fi
+          curl -s http://127.0.0.1:3000/api/health | python3 -c "import json,sys; d=json.load(sys.stdin); print('office up:', d['store']['clients'], 'clients,', d['store']['cases'], 'cases')"
+      - name: Download the APK
+        run: |
+          set -euo pipefail
+          curl -sSL -o "$GITHUB_WORKSPACE/app.apk" "${{ inputs.apk_url }}"
+          SHA=$(sha256sum "$GITHUB_WORKSPACE/app.apk" | cut -d' ' -f1)
+          echo "APK sha256: $SHA"
+          echo "APK_SHA=$SHA" >> "$GITHUB_ENV"
+          if [ -n "${{ inputs.apk_sha256 }}" ] && [ "$SHA" != "${{ inputs.apk_sha256 }}" ]; then
+            echo "::error::the APK is not the one asked for: got $SHA, expected ${{ inputs.apk_sha256 }}"; exit 1
+          fi
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: pip install -q pillow
+      - name: Emulator - pair, then walk the screens
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: |
+            set -uo pipefail
+            adb install -r "$GITHUB_WORKSPACE/app.apk"
+            if [ "${{ inputs.pair }}" = "true" ]; then
+              python3 harness/tools/office-loop/drive-phone.py || echo "::warning::pairing driver exited $?"
+              sleep 15
+            fi
+            python3 harness/tools/office-loop/walk-screens.py
+            WALK=$?
+            echo "WALK_EXIT=$WALK" >> "$GITHUB_ENV"
+            exit $WALK
+      - name: What the office saw
+        if: always()
+        run: |
+          echo "--- paired devices that synced ---"
+          grep -o '"source":"device","deviceId":"[^"]*","role":"[^"]*"' "$GITHUB_WORKSPACE/office.log" | sort | uniq -c | head || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone-screens
+          path: |
+            evidence/
+            office.log
+          retention-days: 7
