@@ -13,6 +13,15 @@ if [ "${PAIR:-true}" = "true" ]; then
   sleep 15
 fi
 
+if [ "${OFFICE_OFFLINE_MS:-0}" -gt 0 ] 2>/dev/null; then
+  echo "taking the office down for ${OFFICE_OFFLINE_MS} ms; the walk starts while it is away"
+  bash "$ROOT/tools/office-loop/office-control.sh" down
+  # Bring it back in the background: the phone should meet an office that is gone
+  # at first and returns while the walk is still running.
+  setsid bash -c "sleep $((OFFICE_OFFLINE_MS / 1000)); bash '$ROOT/tools/office-loop/office-control.sh' up" \
+    >> "$GITHUB_WORKSPACE/office.log" 2>&1 &
+fi
+
 python3 "$ROOT/tools/office-loop/walk-screens.py"
 WALK=$?
 echo "walker exit: $WALK"

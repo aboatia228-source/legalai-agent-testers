@@ -32,6 +32,10 @@ on:
         description: Pair the phone with the seeded office before walking the screens
         type: boolean
         default: true
+      office_offline_ms:
+        description: After pairing, take the office down for this many milliseconds and bring it back while the walk runs (0 = never)
+        type: number
+        default: 0
       app_repo:
         description: App repository holding office/
         default: aboatia228-source/legalai-pro-tauri
@@ -54,6 +58,7 @@ jobs:
       SHOTS: ${{ github.workspace }}/evidence
       SCREENS: ${{ inputs.screens }}
       PAIR: ${{ inputs.pair }}
+      OFFICE_OFFLINE_MS: ${{ inputs.office_offline_ms }}
       SETTLE_MS: ${{ inputs.settle_ms }}
       STABLE_MS: ${{ inputs.stable_ms }}
     steps:
