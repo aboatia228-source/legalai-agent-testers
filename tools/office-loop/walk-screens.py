@@ -49,6 +49,20 @@ def fingerprint(path):
         data = open(path, 'rb').read()
         return {'px': None, 'hash': hashlib.sha1(data).hexdigest()[:16], 'mean': None, 'sd': None, 'note': repr(e)}
 
+def capture(path):
+    """Screenshot after the settle wait. A cold app start paints late, so a blank
+    frame is retaken a few times instead of being reported as a failed screen."""
+    time.sleep(SETTLE / 1000)
+    shot(path)
+    fp = fingerprint(path)
+    for _ in range(8):
+        if fp.get('sd') is None or fp['sd'] >= 2:
+            break
+        time.sleep(0.9)
+        shot(path)
+        fp = fingerprint(path)
+    return fp
+
 def changed_fraction(a, b):
     if not a or not b:
         return 1.0
@@ -101,9 +115,7 @@ def main():
     for i, (name, action) in enumerate(targets, start=1):
         path = os.path.join(OUT, f'{i:02d}-{slug(name)}.png')
         ok = do(action)
-        time.sleep(SETTLE / 1000)
-        shot(path)
-        fp = fingerprint(path)
+        fp = capture(path)
         fg = focused_package()
         reason = ''
         if not ok:
