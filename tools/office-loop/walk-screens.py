@@ -90,12 +90,18 @@ def focused_package():
     m = re.search(r'(\S+)/(\S+)\s*$', out, re.M)
     return m.group(1) if m else ''
 
+def app_pid():
+    """PID العملية نفسها: لو رجعت فاضية يبقى التطبيق مش شغال أصلًا."""
+    return adb('shell', 'pidof', PKG).strip()
+
 def do(action):
     a = action.strip()
     if a == 'start':
         # Bring the app to the front. Force-stopping first would put it back on the
         # splash and the office takes longer to load than any sensible settle wait.
-        adb('shell', 'monkey', '-p', PKG, '-c', 'android.intent.category.LAUNCHER', '1')
+        # بنسجّل رد أمر التشغيل نفسه: launch اللي ما اشتغلش لازم يبان، مش يتقال عنه «اتفتح».
+        out = adb('shell', 'monkey', '-p', PKG, '-c', 'android.intent.category.LAUNCHER', '1')
+        LAST_START.append(out.strip()[:400])
         return True
     if a == 'stop':
         adb('shell', 'am', 'force-stop', PKG)
@@ -116,6 +122,8 @@ def do(action):
         adb('shell', 'input', 'swipe', parts[0], parts[1], parts[2], parts[3], ms); return True
     return False
 
+LAST_START = []
+
 def slug(s):
     s = re.sub(r'[^\w\u0600-\u06FF-]+', '-', s).strip('-')
     return s[:40] or 'screen'
@@ -132,19 +140,31 @@ def main():
         print('::error::no screen targets given'); return 2
 
     results, prev = [], None
+    # هل المفروض التطبيق يكون في المقدمة في اللقطة الجاية؟ start بيخليه مطلوب،
+    # وstop هو الوحيد اللي بيسمح بغيابه. أي لقطة تانية — حتى wait — لازم
+    # تلاقي التطبيق على الشاشة، وإلا الشاشة اللي بنصورها مش شاشتنا.
+    expect_app = True
     for i, (name, action) in enumerate(targets, start=1):
         path = os.path.join(OUT, f'{i:02d}-{slug(name)}.png')
         ok = do(action)
+        a = action.strip()
+        if a == 'start':
+            expect_app = True
+        elif a == 'stop':
+            expect_app = False
         fp = capture(path)
         fg = focused_package()
-        # A step is not a screen: waiting and stopping are allowed to leave the app
-        # out of the foreground, and a stop is supposed to change the screen.
-        step_only = action.startswith('wait:') or action == 'stop'
+        pid = app_pid()
+        step_only = a.startswith('wait:') or a == 'stop'
         reason = ''
         if not ok:
             reason = f'unknown action "{action}"'
-        elif not step_only and fg and PKG not in fg:
-            reason = f'the app is not in front after the action (focused: {fg})'
+        elif a == 'stop':
+            reason = ''
+        elif expect_app and not pid:
+            reason = 'the app process is not running (no pid): it died after the action'
+        elif expect_app and fg and PKG not in fg:
+            reason = f'the app is not in front (focused: {fg})'
         elif not step_only and fp.get('sd') is not None and fp['sd'] < 2:
             reason = 'the screenshot is blank'
         elif prev is not None and not step_only:
@@ -152,9 +172,10 @@ def main():
             if moved < 0.02:
                 reason = f'the screen did not change ({moved * 100:.1f}% of it moved): the tap opened nothing'
         status = 'ok' if not reason else 'failed'
-        print(f'[{i}/{len(targets)}] {name}: {status}{(" — " + reason) if reason else ""}', flush=True)
+        print(f'[{i}/{len(targets)}] {name}: {status} pid={pid or "-"} focused={fg or "-"}{(" — " + reason) if reason else ""}', flush=True)
         results.append({'index': i, 'name': name, 'action': action, 'screenshot': path,
-                        'status': status, 'reason': reason, 'fingerprint': fp, 'focused': fg})
+                        'status': status, 'reason': reason, 'fingerprint': fp, 'focused': fg,
+                        'pid': pid, 'start_output': LAST_START[-1] if LAST_START else ''})
         prev = fp['px']
 
     with open(os.path.join(OUT, 'manifest.json'), 'w', encoding='utf-8') as f:

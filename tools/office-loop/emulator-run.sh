@@ -31,7 +31,23 @@ if [ "${OFFICE_HANG_MS:-0}" -gt 0 ] 2>/dev/null; then
     >> "$GITHUB_WORKSPACE/office.log" 2>&1 &
 fi
 
+# logcat من أول التطبيق لآخره: لو العملية ماتت أو الشاشة ما جتش، السبب بيبقى هنا.
+mkdir -p "$GITHUB_WORKSPACE/evidence"
+adb logcat -c >/dev/null 2>&1 || true
+setsid bash -c "adb logcat -v time > '$GITHUB_WORKSPACE/evidence/logcat.txt' 2>&1" < /dev/null > /dev/null 2>&1 &
+LOGCAT_PID=$!
+sleep 1
+
 python3 "$ROOT/tools/office-loop/walk-screens.py"
 WALK=$?
 echo "walker exit: $WALK"
+
+sleep 1
+pkill -f 'adb logcat' >/dev/null 2>&1 || true
+kill "$LOGCAT_PID" >/dev/null 2>&1 || true
+if [ -f "$GITHUB_WORKSPACE/evidence/logcat.txt" ]; then
+  echo "logcat lines: $(wc -l < "$GITHUB_WORKSPACE/evidence/logcat.txt")"
+  echo "--- app process lines ---"
+  grep -E "com\.legalai\.lawyerpro\.main|FATAL|ANR in" "$GITHUB_WORKSPACE/evidence/logcat.txt" | tail -40 || true
+fi
 exit $WALK

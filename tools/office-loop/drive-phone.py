@@ -168,6 +168,14 @@ def main():
     shot('03-after-pair.png')
     log('paired screen visible: ' + ('yes' if paired else 'no'))
     log('visible text after pairing: ' + ' | '.join(texts(nodes))[:800])
+    # الربط ما يعديش بشاشة فاضية: «مفيش شاشة ربط» معناها فشل، مش نجاح.
+    # (تشغيل 52746676492 عدّى على شاشة فاضية وكمّل، فطلع بلا فايدة.)
+    visible_after_pair = ' | '.join(texts(nodes)).strip()
+    if paired and not visible_after_pair:
+        log('FAIL: the pairing screen went away but the screen is empty — the pairing did not land')
+        with open(os.path.join(OUT, 'drive-log.txt'), 'w', encoding='utf-8') as f:
+            f.write('\n'.join(LOG) + '\n')
+        return 4
     with open(os.path.join(OUT, 'after-pair-tree.txt'), 'w', encoding='utf-8') as f:
         for n in nodes:
             if (n['text'] or n['desc']).strip():
