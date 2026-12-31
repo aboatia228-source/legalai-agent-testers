@@ -17,6 +17,7 @@
  *   node cdp.js <port> tap "<نص>"     (لمسة حقيقية على العنصر بالنص)
  *   node cdp.js <port> tab "<نص الشاشة>" ["<نص لازم يظهر بعدها>"]
  *   node cdp.js <port> more          (تشخيص فتح «المزيد»)
+ *   node cdp.js <port> menu          (أسماء الشاشات في «المزيد»)
  *   node cdp.js <port> setfile "<مسار الملف على الجهاز>"
  */
 const WebSocket = require('ws');
@@ -303,6 +304,25 @@ const DIALOG_SCRIPT = `(function(){
         body: (document.body.innerText||'').replace(/\\n+/g,' | ').slice(0,300)
       })`);
       console.log('before=' + before + ' ' + clicked + ' after=' + after);
+    } else if (command === 'menu') {
+      // قائمة «المزيد» كما هي على الجهاز ده: أسماء الشاشات اللي جوّاها.
+      // بتتفتح لو مقفولة، تتطبع، وتتقفل تاني عشان اللي بعدها ما يتأثرش.
+      const before = JSON.parse(await evaluate(client, DIALOG_SCRIPT));
+      if (!before.open) {
+        const click = await evaluate(client, CLICK_MORE_SCRIPT);
+        if (click === 'no-more-button') {
+          console.log('no-more-button');
+          return;
+        }
+        await sleep(1200);
+      }
+      const items = await evaluate(
+        client,
+        `JSON.stringify(Array.prototype.slice.call(document.querySelectorAll('[role=dialog] .more-groups__item')).map(function(b){ return (b.innerText || '').trim(); }))`
+      );
+      console.log(items);
+      await evaluate(client, CLICK_MORE_SCRIPT);
+      await sleep(600);
     } else if (command === 'setfile') {
       const path = args[0];
       const doc = await client.send('DOM.getDocument', { depth: -1, pierce: true });
