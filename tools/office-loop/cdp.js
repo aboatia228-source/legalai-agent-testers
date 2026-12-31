@@ -235,10 +235,9 @@ const DIALOG_SCRIPT = `(function(){
         var hit = nodes.filter(function(n){ return (n.innerText || n.textContent || '').indexOf(needle) !== -1; })[0];
         if (!hit) { return 'not-found'; }
         hit.scrollIntoView({block: 'center'});
-        ['pointerdown','mousedown','pointerup','mouseup','click'].forEach(function(t){
-          var Ctor = t.indexOf('pointer') === 0 ? PointerEvent : MouseEvent;
-          hit.dispatchEvent(new Ctor(t, {bubbles: true, cancelable: true, view: window}));
-        });
+        // el.click() بينادي نفس onClick اللي الإصبع بينادي عليه. الأحداث
+        // المركّبة (dispatchEvent) ما وصلتش لمعالج React في تجارب سابقة.
+        hit.click();
         return 'clicked:' + (hit.innerText || '').trim().slice(0, 40);
       })()`;
       console.log(await evaluate(client, script));
