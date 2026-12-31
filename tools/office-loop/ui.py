@@ -77,7 +77,12 @@ def find(serial, needle):
     hits = [n for n in nodes(serial) if matches(n, needle)]
     if not hits:
         return None
-    exact = [n for n in hits if needle in (n["text"], n["desc"])]
+    # المطابقة الكاملة الأول: نص الزرار نفسه، مش جملة فيها نفس الكلمات.
+    # اللمس على جملة شرح ما بيعملش حاجة — وده اللي ضيّع التشغيل اللي قبله:
+    # «تليفون المدير العام» موجود في سطر الشرح تحت العنوان، واللمس وقع عليه.
+    exact = [n for n in hits if n["text"].strip() == needle.strip()]
+    if not exact:
+        exact = [n for n in hits if n["desc"].strip() == needle.strip()]
     pool = exact or hits
     pool.sort(key=lambda n: (n["w"] * n["h"], n["y"]))
     return pool[0]
@@ -97,7 +102,9 @@ def main():
             hit = find(serial, args[0])
             if hit:
                 adb(serial, "shell", "input", "tap", str(hit["x"]), str(hit["y"]))
-                print(f'tapped {args[0]!r} at {hit["x"]},{hit["y"]} (node {hit["w"]}x{hit["h"]} {hit["cls"]})')
+                print(f'tapped {args[0]!r} at {hit["x"]},{hit["y"]} (node {hit["w"]}x{hit["h"]} {hit["cls"]} text={hit["text"][:40]!r})')
+                for other in [n for n in nodes(serial) if matches(n, args[0])][:4]:
+                    print(f'   candidate {other["x"]},{other["y"]} {other["w"]}x{other["h"]} {other["cls"].split(".")[-1]} {other["text"][:50]!r}')
                 return 0
             time.sleep(0.6)
         print(f"not found: {args[0]}", file=sys.stderr)
