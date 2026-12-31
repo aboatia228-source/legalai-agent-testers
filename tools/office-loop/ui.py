@@ -24,14 +24,21 @@ def adb(serial, *args):
     return subprocess.run(["adb", "-s", serial, *args], capture_output=True, text=True)
 
 
-def dump_xml(serial):
-    for _ in range(8):
+def dump_xml(serial, need_text=True):
+    """شجرة الوصولية، مع إعادة محاولة لو رجعت فاضية من النصوص.
+
+    الـWebView بيرجّع أحيانًا الشجرة بالجذر بس (من غير ولا نص) وساعتها أي بحث
+    بيرجع «مش موجود» وهو موجود. المحاولة التانية بتجيبها كاملة.
+    """
+    for _ in range(10):
         adb(serial, "shell", "uiautomator", "dump", "/sdcard/ui.xml")
         out = adb(serial, "shell", "cat", "/sdcard/ui.xml").stdout
         match = re.search(r"<hierarchy.*</hierarchy>", out, re.S)
         if match:
-            return match.group(0)
-        time.sleep(0.4)
+            xml = match.group(0)
+            if not need_text or 'text="' in xml.replace('text=""', ''):
+                return xml
+        time.sleep(0.5)
     return ""
 
 
@@ -88,6 +95,25 @@ def find(serial, needle):
     return pool[0]
 
 
+def find_class(serial, needle, widget):
+    """زرار/خانة بالنص، من غير ما نلمس سطر شرح فيه نفس الكلمات.
+
+    شجرة الـWebView بتجمّع نص الزرار كله في عقدة واحدة من نوع Button، وسطر
+    الشرح تحته TextView — فالتمييز بالنوع هو اللي بيمنع اللمس الغلط.
+    """
+    hits = [n for n in nodes(serial) if matches(n, needle) and n["cls"].endswith(widget)]
+    if not hits:
+        return None
+    hits.sort(key=lambda n: (n["w"] * n["h"], n["y"]))
+    return hits[0]
+
+
+def tap_node(serial, node, label):
+    adb(serial, "shell", "input", "tap", str(node["x"]), str(node["y"]))
+    print(f'tapped {label!r} at {node["x"]},{node["y"]} ({node["w"]}x{node["h"]} {node["cls"].split(".")[-1]})')
+    return 0
+
+
 def main():
     serial, command = sys.argv[1], sys.argv[2]
     args = sys.argv[3:]
@@ -110,6 +136,17 @@ def main():
                 return 0
             time.sleep(0.6)
         print(f"not found: {args[0]}", file=sys.stderr)
+        return 3
+    if command in ("tapbutton", "tapfield"):
+        widget = "Button" if command == "tapbutton" else "EditText"
+        timeout = float(args[1]) if len(args) > 1 else 30
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            hit = find_class(serial, args[0], widget)
+            if hit:
+                return tap_node(serial, hit, args[0])
+            time.sleep(0.6)
+        print(f"no {widget} matching {args[0]!r}", file=sys.stderr)
         return 3
     if command == "wait":
         timeout = float(args[1]) if len(args) > 1 else 30

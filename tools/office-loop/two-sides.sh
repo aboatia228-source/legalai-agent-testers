@@ -30,16 +30,10 @@ done
 say "GM phone: answer «تليفون المدير العام» and let the relay server come up"
 adb -s "$GM" shell am start -W -n "$APP_ACTIVITY" >/dev/null
 echo "role screen tree:"; $UI "$GM" all | head -40
-$UI "$GM" tap "تليفون المدير العام" 60 || { shot "$GM" gm-role-fail; exit 1; }
+$UI "$GM" tapbutton "تليفون المدير العام" 60 || { shot "$GM" gm-role-fail; exit 1; }
 sleep 1
-if $UI "$GM" wait "كود الربط" 20 >/dev/null 2>&1; then
-  echo "GM role answered on the first tap"
-else
-  echo "first tap did not answer the role — trying the button's own line"
-  $UI "$GM" tap "هو المكتب بالنسبة للمحامين" 20 || true
-  sleep 1
-  $UI "$GM" wait "كود الربط" 30 || { shot "$GM" gm-role-stuck; echo "::error::the GM role question was not answered"; exit 1; }
-fi
+$UI "$GM" wait "كود الربط" 30 || { shot "$GM" gm-role-stuck; echo "::error::the GM role question was not answered"; exit 1; }
+echo "GM role answered"
 sleep 2
 echo "after answering GM role:"; $UI "$GM" dump | head -20
 shot "$GM" gm-after-role
@@ -71,24 +65,22 @@ echo
 
 say "lawyer phone: answer «جهاز محامي» and read the gate"
 adb -s "$LAWYER" shell am start -W -n "$APP_ACTIVITY" >/dev/null
-$UI "$LAWYER" tap "جهاز محامي" 60 || { shot "$LAWYER" lawyer-role-fail; exit 1; }
+echo "lawyer role screen tree:"; $UI "$LAWYER" all | head -40
+$UI "$LAWYER" tapbutton "جهاز محامي" 60 || { shot "$LAWYER" lawyer-role-fail; exit 1; }
 sleep 1
-if ! $UI "$LAWYER" wait "اربط بتليفون المدير العام" 15 >/dev/null 2>&1; then
-  echo "first tap did not answer the role — trying the button's own line"
-  $UI "$LAWYER" tap "بيتربط بمكتب بكود ربط" 20 || true
-  sleep 1
-fi
 $UI "$LAWYER" wait "اربط بتليفون المدير العام" 60 || { shot "$LAWYER" lawyer-gate-missing; exit 1; }
 shot "$LAWYER" lawyer-gate
 echo "gate texts:"; $UI "$LAWYER" dump | head -30
 
 say "lawyer phone: type the GM address and the code, then pair"
-$UI "$LAWYER" tap "عنوان تليفون المدير العام" 20 || { shot "$LAWYER" lawyer-addr-missing; exit 1; }
+$UI "$LAWYER" tapfield "192.168.1.20:8099" 30 || { shot "$LAWYER" lawyer-addr-missing; exit 1; }
 $UI "$LAWYER" type "10.0.2.2:$BRIDGE_PORT"
-$UI "$LAWYER" tap "كود الربط" 20 || true
+sleep 1
+$UI "$LAWYER" tapfield "ABC-123" 30 || { shot "$LAWYER" lawyer-code-missing; exit 1; }
 $UI "$LAWYER" type "$CODE"
+sleep 1
 shot "$LAWYER" lawyer-gate-filled
-$UI "$LAWYER" tap "اربط وادخل" 20 || { shot "$LAWYER" lawyer-pair-button-missing; exit 1; }
+$UI "$LAWYER" tapbutton "اربط وادخل" 30 || { shot "$LAWYER" lawyer-pair-button-missing; exit 1; }
 $UI "$LAWYER" gone "اربط وادخل" 90 || { shot "$LAWYER" lawyer-pair-stuck; echo "::error::the lawyer phone did not get past the gate"; exit 1; }
 sleep 3
 shot "$LAWYER" lawyer-home
