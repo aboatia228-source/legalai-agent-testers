@@ -227,6 +227,7 @@ def main():
         fg = focused_package()
         pid = app_pid()
         step_only = a.startswith('wait:') or a == 'stop'
+        restarted = False
         reason = ''
         if log_missing:
             reason = log_missing
@@ -235,7 +236,15 @@ def main():
         elif a == 'stop':
             reason = ''
         elif expect_app and not pid:
-            reason = 'the app process is not running (no pid): it died after the action'
+            # العملية ماتت في نص المشي (النظام قتلها لأن خدمة جوجل اللي بتعتمد
+            # عليها ماتت، مثلًا). بنرجّعها ونكمّل، وبنقول في التقرير إن ده حصل،
+            # بدل ما الشاشة كلها تتحسب فاشلة بسبب عطل في الجهاز.
+            do('start')
+            time.sleep(3)
+            pid = app_pid()
+            restarted = True
+            if not pid:
+                reason = 'the app process is not running (no pid): it died after the action and did not come back'
         elif expect_app and fg and PKG not in fg:
             reason = f'the app is not in front (focused: {fg})'
         elif not step_only and fp.get('sd') is not None and fp['sd'] < 2:
@@ -250,7 +259,7 @@ def main():
                         'status': status, 'reason': reason, 'fingerprint': fp, 'focused': fg,
                         'pid': pid, 'start_output': LAST_START[-1] if LAST_START else '',
                         'start_timing': START_TIMING[-1] if START_TIMING else {},
-                        'anr': anr_since_app_start()})
+                        'anr': anr_since_app_start(), 'restarted': restarted})
         prev = fp['px']
 
     with open(os.path.join(OUT, 'manifest.json'), 'w', encoding='utf-8') as f:

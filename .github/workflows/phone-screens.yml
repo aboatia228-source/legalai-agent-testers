@@ -49,6 +49,9 @@ on:
       app_subdir:
         description: Folder inside the app repository that holds the office app (office, or app in the relay repository)
         default: office
+      emulator_target:
+        description: "Emulator image target: default (AOSP, no Google Play services) or google_apis"
+        default: default
       app_id:
         description: Android package id
         default: com.legalai.lawyerpro.main
@@ -159,7 +162,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 33
-          target: google_apis
+          target: ${{ inputs.emulator_target }}
           arch: x86_64
           profile: pixel_6
           ram-size: 4096M
