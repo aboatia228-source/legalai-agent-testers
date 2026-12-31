@@ -114,10 +114,10 @@ def press(serial, x, y):
     جرّبنا `input tap` فطلع ضغطة طويلة بتحدد نص، و`input swipe` بنفس النقطة
     ما فتحش الشيت. الأقرب للtouch الحقيقي هو motionevent.
     """
-    down = adb(serial, "shell", "input", "motionevent", "DOWN", str(x), str(y))
-    adb(serial, "shell", "input", "motionevent", "UP", str(x), str(y))
-    if "Error" in (down.stderr or "") or "Unknown" in (down.stderr or ""):
-        adb(serial, "shell", "input", "swipe", str(x), str(y), str(x), str(y), "80")
+    # أمر واحد بس: أي فاصل بين أمرين بيبقى أطول من مهلة الضغطة الطويلة على
+    # محاكي بطيء، والتطبيق بيشوفها ضغطة طويلة (بيظهر منيو Copy/Select all)
+    # والزرار ما بيتضغطش. swipe بمدة 40ms أمر واحد وسريع.
+    adb(serial, "shell", "input", "swipe", str(x), str(y), str(x), str(y), "40")
 
 
 def tap_node(serial, node, label):
