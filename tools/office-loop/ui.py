@@ -68,9 +68,19 @@ def matches(node, needle):
 
 
 def find(serial, needle):
+    """أصغر عقدة فيها النص هي اللي بتتلمس.
+
+    WebView بيرمي النص كله في content-desc على العقدة الجذرية كمان، فلو لمّسنا
+    أول نتيجة (اللي هي الجذر) بنلمس وسط الشاشة ومفيش حاجة بتحصل — وده اللي
+    ضيّع أول تشغيل: الكارت فضل على سؤال الدور ومحدش جاوب.
+    """
     hits = [n for n in nodes(serial) if matches(n, needle)]
-    hits.sort(key=lambda n: n["y"])
-    return hits[0] if hits else None
+    if not hits:
+        return None
+    exact = [n for n in hits if needle in (n["text"], n["desc"])]
+    pool = exact or hits
+    pool.sort(key=lambda n: (n["w"] * n["h"], n["y"]))
+    return pool[0]
 
 
 def main():
@@ -87,7 +97,7 @@ def main():
             hit = find(serial, args[0])
             if hit:
                 adb(serial, "shell", "input", "tap", str(hit["x"]), str(hit["y"]))
-                print(f'tapped {args[0]!r} at {hit["x"]},{hit["y"]}')
+                print(f'tapped {args[0]!r} at {hit["x"]},{hit["y"]} (node {hit["w"]}x{hit["h"]} {hit["cls"]})')
                 return 0
             time.sleep(0.6)
         print(f"not found: {args[0]}", file=sys.stderr)

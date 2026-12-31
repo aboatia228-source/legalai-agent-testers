@@ -30,6 +30,9 @@ done
 say "GM phone: answer «تليفون المدير العام» and let the relay server come up"
 adb -s "$GM" shell am start -W -n "$APP_ACTIVITY" >/dev/null
 $UI "$GM" tap "تليفون المدير العام" 60 || { shot "$GM" gm-role-fail; exit 1; }
+sleep 2
+echo "after answering GM role:"; $UI "$GM" dump | head -20
+shot "$GM" gm-after-role
 CODE=""
 for i in $(seq 1 60); do
   CODE=$(adb -s "$GM" shell run-as "$APP_ID" cat files/relay-state.json 2>/dev/null | python3 -c "
