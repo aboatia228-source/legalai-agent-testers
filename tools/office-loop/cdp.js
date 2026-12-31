@@ -138,7 +138,14 @@ async function evaluate(client, expression) {
             el.dispatchEvent(new Ctor(t, {bubbles: true, cancelable: true, view: window}));
           });
         }
-        function shown(el){ var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && el.offsetParent !== null; }
+        // الشريط السفلي position: fixed، وoffsetParent بيبقى null لأي عنصر
+        // متثبت — فالفحص بيه كان بيرمي الشريط كله ويرجع «مفيش زرار المزيد».
+        function shown(el){
+          var r = el.getBoundingClientRect();
+          if (!(r.width > 0 && r.height > 0)) return false;
+          var cs = window.getComputedStyle(el);
+          return cs.visibility !== 'hidden' && cs.display !== 'none' && cs.opacity !== '0';
+        }
         function all(sel){ return Array.prototype.slice.call(document.querySelectorAll(sel)).filter(shown); }
         function withText(sel){ return all(sel).filter(function(n){ return (n.innerText || n.textContent || '').indexOf(needle) !== -1; })[0]; }
         var hit = withText('nav.app-bottombar button');
