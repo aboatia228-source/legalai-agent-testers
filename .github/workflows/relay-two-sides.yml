@@ -64,25 +64,39 @@ jobs:
           for avd in gm lawyer; do
             echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n "$avd" -k "$IMAGE" -d pixel_6 --force >/dev/null 2>&1 || true
           done
-          nohup "$SDK/emulator/emulator" -avd gm -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 > "$GITHUB_WORKSPACE/gm-emulator.log" 2>&1 &
-          nohup "$SDK/emulator/emulator" -avd lawyer -port 5556 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 > "$GITHUB_WORKSPACE/lawyer-emulator.log" 2>&1 &
-          adb start-server >/dev/null 2>&1 || true
-          for serial in emulator-5554 emulator-5556; do
+          # المحاكي الأول يتفتح ويتأكد إنه بوت، وبعدين التاني: لو الاتنين اشتغلوا
+          # مع بعض وأحدهم وقع، اللوج بيبقى متلخبط والانتظار بيقف على الفاضي.
+          start_emulator() {
+            local avd="$1" port="$2"
+            nohup "$SDK/emulator/emulator" -avd "$avd" -port "$port" -no-window -no-audio \
+              -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 \
+              > "$GITHUB_WORKSPACE/$avd-emulator.log" 2>&1 &
+            echo "started $avd on port $port"
+          }
+          wait_booted() {
+            local serial="$1" log="$2"
             echo "waiting for $serial"
-            adb -s "$serial" wait-for-device
-            for i in $(seq 1 180); do
-              BOOTED=$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
-              [ "$BOOTED" = "1" ] && break
+            timeout 420 adb -s "$serial" wait-for-device || {
+              echo "::error::$serial never appeared"; tail -40 "$log"; return 1; }
+            local booted=""
+            for i in $(seq 1 150); do
+              booted=$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+              [ "$booted" = "1" ] && break
               sleep 2
             done
-            [ "$BOOTED" = "1" ] || { echo "::error::$serial did not boot"; tail -40 "$GITHUB_WORKSPACE"/*-emulator.log; exit 1; }
+            [ "$booted" = "1" ] || { echo "::error::$serial did not finish booting"; tail -40 "$log"; return 1; }
             adb -s "$serial" shell settings put global window_animation_scale 0 || true
             adb -s "$serial" shell settings put global transition_animation_scale 0 || true
             adb -s "$serial" shell settings put global animator_duration_scale 0 || true
             echo "$serial booted"
-          done
+          }
+          adb start-server >/dev/null 2>&1 || true
+          start_emulator gm 5554
+          wait_booted emulator-5554 "$GITHUB_WORKSPACE/gm-emulator.log" || exit 1
+          start_emulator lawyer 5556
+          wait_booted emulator-5556 "$GITHUB_WORKSPACE/lawyer-emulator.log" || exit 1
           adb devices
-          bash harness/tools/office-loop/two-sides.sh
+          timeout 1800 bash harness/tools/office-loop/two-sides.sh
       - name: What the lawyer phone called
         if: always()
         run: |
