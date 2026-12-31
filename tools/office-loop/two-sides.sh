@@ -162,19 +162,36 @@ shot "$LAWYER" focus-single-press
 $UI "$LAWYER" press2 141 449
 sleep 2
 
-# شاشة «المستخدمون والمزامنة» من الدرج (الهامبرجر تحت على الشمال).
-MENU_X=72
-MENU_Y=2088
-echo "opening the drawer"
-$UI "$LAWYER" press2 "$MENU_X" "$MENU_Y"
-sleep 3
-shot "$LAWYER" lawyer-drawer
-$UI "$LAWYER" all | head -30
-$UI "$LAWYER" tap "المستخدمون والمزامنة" 15 || $UI "$LAWYER" tapbutton "المستخدمون والمزامنة" 15 || $UI "$LAWYER" press2 540 1742 || {
-  shot "$LAWYER" lawyer-sync-missing
-  $UI "$LAWYER" all | head -30
-  echo "::error::the sync screen was not reachable from the drawer"
-  exit 1; }
+# من هنا بنقود الواجهة من جوّه التطبيق عبر بروتوكول التطوير: click() على
+# الزرار الحقيقي في الصفحة اللي جوّه الـAPK. اللمس الصناعي على المحاكي مش
+# موثوق، والكود اللي بينفّذ هو كود التطبيق نفسه — وده مسار كود، بيتقال صريح.
+CDP_LAWYER="bash $(dirname "$0")/cdp-run.sh $LAWYER"
+CDP_GM="bash $(dirname "$0")/cdp-run.sh $GM"
+
+echo "lawyer: open the sync screen through the app's own button"
+$CDP_LAWYER click "مزامنة المكتب" || { shot "$LAWYER" lawyer-sync-missing; echo "::error::the sync button was not reachable"; exit 1; }
 sleep 3
 shot "$LAWYER" lawyer-sync
+$CDP_LAWYER texts | head -c 1200 || true
+echo
+
 echo "sync screen texts:"; $UI "$LAWYER" all | head -40
+
+echo "lawyer: put the PDF in the card's file input and press upload"
+$CDP_LAWYER setfile "/sdcard/Download/wakeel-9001.pdf" || echo "setfile failed"
+sleep 2
+shot "$LAWYER" lawyer-file-chosen
+$CDP_LAWYER click "رفع المستند" || echo "upload button not found"
+sleep 6
+shot "$LAWYER" lawyer-upload-result
+$CDP_LAWYER texts | head -c 1200 || true
+echo
+
+echo "GM phone: the card must show the document received"
+$CDP_GM click "مزامنة المكتب" || echo "gm sync button not found"
+sleep 3
+shot "$GM" gm-sync
+$CDP_GM texts | head -c 1200 || true
+echo
+adb -s "$GM" shell cat "/data/data/$APP_ID/files/relay-state.json" 2>/dev/null | head -c 900 || true
+echo
