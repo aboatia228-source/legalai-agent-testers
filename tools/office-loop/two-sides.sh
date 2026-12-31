@@ -148,6 +148,11 @@ adb -s "$LAWYER" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_
 
 # فحص إصلاح التركيز: لمسة واحدة على «+ قيد جلسة بالرول» لازم تفتح الشيت من
 # أول مرة. قبل الإصلاح كانت أول لمسة بتتصرف على إنها إدخال تركيز.
+echo "cdp discovery: what does the page expose?"
+bash "$(dirname "$0")/cdp-run.sh" "$LAWYER" eval 'JSON.stringify(Array.prototype.slice.call(document.querySelectorAll("button, a, [role=button], [role=tab]")).map(function(n){return {t:(n.innerText||"").trim().slice(0,30), a:n.getAttribute("aria-label")||""};}).slice(0,40))' || echo "cdp unavailable"
+bash "$(dirname "$0")/cdp-run.sh" "$LAWYER" texts | head -c 1500 || true
+echo
+
 echo "focus check: one press on the session button"
 $UI "$LAWYER" press2 540 620
 sleep 4
