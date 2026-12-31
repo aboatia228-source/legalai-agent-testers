@@ -108,15 +108,104 @@ def find_class(serial, needle, widget):
     return hits[0]
 
 
+_TOUCH_CACHE = {}
+
+
+def touch_device(serial):
+    """جهاز اللمس وإحداثياته القصوى، مرة واحدة لكل جهاز."""
+    if serial in _TOUCH_CACHE:
+        return _TOUCH_CACHE[serial]
+    listing = adb(serial, "shell", "getevent", "-pl").stdout
+    device = None
+    max_x = max_y = None
+    current = None
+    for line in listing.splitlines():
+        line = line.strip()
+        if line.startswith("add device"):
+            current = {"path": line.split()[-1], "has_mt": False}
+            if device is None:
+                device = current
+        elif current is not None and "ABS_MT_POSITION_X" in line:
+            current["has_mt"] = True
+        elif current is not None and line.startswith("0035") and "max" in line:
+            try:
+                current["max_x"] = int(line.split("max")[1].split(",")[0])
+            except Exception:
+                pass
+        elif current is not None and line.startswith("0036") and "max" in line:
+            try:
+                current["max_y"] = int(line.split("max")[1].split(",")[0])
+            except Exception:
+                pass
+    for block in [b for b in [current] if b]:
+        pass
+    # آخر جهاز فيه ABS_MT هو شاشة اللمس عادةً
+    blocks = []
+    current = None
+    for line in listing.splitlines():
+        line = line.strip()
+        if line.startswith("add device"):
+            current = {"path": line.split()[-1], "has_mt": False, "max_x": None, "max_y": None}
+            blocks.append(current)
+        elif current is not None and "ABS_MT_POSITION_X" in line:
+            current["has_mt"] = True
+        elif current is not None and line.startswith("0035") and "max" in line:
+            try:
+                current["max_x"] = int(line.split("max")[1].split(",")[0])
+            except Exception:
+                pass
+        elif current is not None and line.startswith("0036") and "max" in line:
+            try:
+                current["max_y"] = int(line.split("max")[1].split(",")[0])
+            except Exception:
+                pass
+    touch = None
+    for block in blocks:
+        if block["has_mt"] and block["max_x"] and block["max_y"]:
+            touch = block
+    size = adb(serial, "shell", "wm", "size").stdout
+    width, height = 1080, 2400
+    match = re.search(r"(\d+)x(\d+)", size)
+    if match:
+        width, height = int(match.group(1)), int(match.group(2))
+    _TOUCH_CACHE[serial] = (touch, width, height)
+    return _TOUCH_CACHE[serial]
+
+
+def sendevent_tap(serial, x, y):
+    """لمسة حقيقية: تسلسل ABS_MT كامل في أمر واحد.
+
+    `input tap` و`input swipe` بيتفسروا غلط على محاكي بطيء (ضغطة طويلة أو سحب)،
+    فاللمسة هنا بتتبعت على جهاز اللمس نفسه: إصبع ينزل ويطلع في نفس اللحظة.
+    """
+    touch, width, height = touch_device(serial)
+    if not touch:
+        return False
+    raw_x = int(x * touch["max_x"] / width)
+    raw_y = int(y * touch["max_y"] / height)
+    path = touch["path"]
+    script = (
+        f"sendevent {path} 3 57 100; "
+        f"sendevent {path} 3 53 {raw_x}; "
+        f"sendevent {path} 3 54 {raw_y}; "
+        f"sendevent {path} 1 330 1; "
+        f"sendevent {path} 0 0 0; "
+        f"sendevent {path} 3 57 -1; "
+        f"sendevent {path} 1 330 0; "
+        f"sendevent {path} 0 0 0"
+    )
+    result = adb(serial, "shell", script)
+    return "Error" not in (result.stderr or "") and "Permission denied" not in (result.stdout or "")
+
+
 def press(serial, x, y):
     """لمسة واحدة حقيقية: DOWN ثم UP.
 
     جرّبنا `input tap` فطلع ضغطة طويلة بتحدد نص، و`input swipe` بنفس النقطة
     ما فتحش الشيت. الأقرب للtouch الحقيقي هو motionevent.
     """
-    # أمر واحد بس: أي فاصل بين أمرين بيبقى أطول من مهلة الضغطة الطويلة على
-    # محاكي بطيء، والتطبيق بيشوفها ضغطة طويلة (بيظهر منيو Copy/Select all)
-    # والزرار ما بيتضغطش. swipe بمدة 40ms أمر واحد وسريع.
+    if sendevent_tap(serial, x, y):
+        return
     adb(serial, "shell", "input", "swipe", str(x), str(y), str(x), str(y), "40")
 
 
