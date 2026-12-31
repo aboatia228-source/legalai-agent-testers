@@ -2,17 +2,21 @@
 /**
  * التحكم في الواجهة عبر بروتوكول التطوير بتاع الـWebView.
  *
- * اللمس الصناعي على محاكي بطيء بيتفسر غلط (ضغطة طويلة أو سحب). هنا بننادي
- * نفس الزرار في الصفحة اللي جوّه الـAPK: click() على العنصر الحقيقي، فالكود
- * بتاع التطبيق هو اللي بينفّذ. ده مسار الكود مش إصبع — وبيتقول كده صريح.
+ * اللمس الصناعي على محاكي بطيء بيتفسر غلط (ضغطة طويلة أو سحب). هنا بنوصل
+ * للصفحة اللي جوّه الـAPK من بروتوكول التطوير: التنقل والضغط على الأزرار
+ * الحقيقية. اللمس بيتبعت كإدخال من المحرك نفسه (Input.dispatchMouseEvent)
+ * عشان الحدث يوصل للتطبيق trusted، مش event مركّب من الجافاسكريبت.
+ *
+ * ده مسار الكود مش إصبع — وبيتقول كده صريح في كل تقرير.
  *
  * الاستخدام:
  *   node cdp.js <port> eval "<js>"
- *   node cdp.js <port> click "<نص الزرار>"
- *   node cdp.js <port> tab "<نص الشاشة>" ["<نص لازم يظهر بعدها>"]
- *   node cdp.js <port> setfile "<مسار الملف على الجهاز>" ["<اسم الحقل>"]
- *   node cdp.js <port> dom   (هيكل الشريط السفلي وخصائص الـaria)
  *   node cdp.js <port> texts
+ *   node cdp.js <port> dom            (هيكل الشريط السفلي وخصائص الـaria)
+ *   node cdp.js <port> click "<نص>"   (حدث مركّب — للتشخيص)
+ *   node cdp.js <port> tap "<نص>"     (لمسة حقيقية على العنصر بالنص)
+ *   node cdp.js <port> tab "<نص الشاشة>" ["<نص لازم يظهر بعدها>"]
+ *   node cdp.js <port> setfile "<مسار الملف على الجهاز>"
  */
 const WebSocket = require('ws');
 
@@ -66,6 +70,80 @@ async function evaluate(client, expression) {
   return result.result.value;
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** لمسة على نقطة: الأحداث بتيجي من محرك العرض نفسه، مش مركّبة. */
+async function tapPoint(client, x, y) {
+  await client.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' });
+  await client.send('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    x,
+    y,
+    button: 'left',
+    buttons: 1,
+    clickCount: 1,
+  });
+  await sleep(70);
+  await client.send('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x,
+    y,
+    button: 'left',
+    buttons: 0,
+    clickCount: 1,
+  });
+}
+
+/**
+ * بيدوّر على زرار/لينك بالنص أو بالـaria-label، ويرجّع مركزه.
+ * النصوص المخفية بالـCSS مش بتتحسب: بنقارن innerText اللي بيتعرض فعلاً.
+ */
+function locateScript(needle, scopeSelector) {
+  return `(function(){
+    var needle = ${JSON.stringify(needle)};
+    var scope = ${JSON.stringify(scopeSelector)} ? document.querySelector(${JSON.stringify(scopeSelector)}) : document;
+    if (!scope) return JSON.stringify({ found: false, reason: 'no-scope' });
+    function txt(el){
+      return ((el.innerText || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '')).trim();
+    }
+    function shown(el){
+      var r = el.getBoundingClientRect();
+      if (!(r.width > 0 && r.height > 0)) return false;
+      var cs = getComputedStyle(el);
+      return cs.visibility !== 'hidden' && cs.display !== 'none';
+    }
+    var nodes = Array.prototype.slice.call(scope.querySelectorAll('button, [role=tab], [role=button], a')).filter(shown);
+    var hit = nodes.filter(function(n){ return txt(n).indexOf(needle) !== -1; })[0];
+    if (!hit) {
+      return JSON.stringify({ found: false, count: nodes.length, texts: nodes.map(function(n){ return txt(n).slice(0, 18); }).slice(0, 40) });
+    }
+    hit.scrollIntoView({ block: 'center' });
+    var r = hit.getBoundingClientRect();
+    return JSON.stringify({ found: true, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), label: txt(hit).slice(0, 30) });
+  })()`;
+}
+
+/** زرار «المزيد» في الشريط السفلي: بيتعرف عليه بـaria-expanded لأن عنوانه مخفي. */
+const MORE_SCRIPT = `(function(){
+  function shown(el){
+    var r = el.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) return false;
+    var cs = getComputedStyle(el);
+    return cs.visibility !== 'hidden' && cs.display !== 'none';
+  }
+  var nodes = Array.prototype.slice.call(document.querySelectorAll('button')).filter(shown);
+  var hit = nodes.filter(function(n){ return n.hasAttribute('aria-expanded'); })[0]
+        || nodes.filter(function(n){ return (n.innerText || '').indexOf('المزيد') !== -1; })[0];
+  if (!hit) return JSON.stringify({ found: false, count: nodes.length });
+  var r = hit.getBoundingClientRect();
+  return JSON.stringify({ found: true, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) });
+})()`;
+
+const DIALOG_SCRIPT = `(function(){
+  var d = document.querySelector('[role=dialog]');
+  return JSON.stringify({ open: Boolean(d), texts: d ? (d.innerText || '').replace(/\\n+/g, ' | ').slice(0, 400) : '' });
+})()`;
+
 (async () => {
   const target = await pageTarget();
   const client = await connect(target.webSocketDebuggerUrl);
@@ -78,6 +156,24 @@ async function evaluate(client, expression) {
         `document.body.innerText.replace(/\\n+/g, ' | ').slice(0, 3000)`
       );
       console.log(text);
+    } else if (command === 'dom') {
+      const script = `(function(){
+        function box(el){ var r = el.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height); }
+        var navs = Array.prototype.slice.call(document.querySelectorAll('nav')).map(function(n){
+          return {
+            cls: String(n.className).slice(0, 60),
+            kids: Array.prototype.slice.call(n.querySelectorAll('button')).map(function(b){
+              return {
+                t: (b.innerText || '').trim().slice(0, 20),
+                aria: [b.getAttribute('aria-expanded'), b.getAttribute('aria-label'), b.getAttribute('aria-current')].join('/'),
+                box: box(b)
+              };
+            })
+          };
+        });
+        return JSON.stringify({ navs: navs, body: (document.body.innerText || '').replace(/\\n+/g, ' | ').slice(0, 500) });
+      })()`;
+      console.log(await evaluate(client, script));
     } else if (command === 'click') {
       const needle = JSON.stringify(args[0]);
       const script = `(function(){
@@ -93,116 +189,62 @@ async function evaluate(client, expression) {
         return 'clicked:' + (hit.innerText || '').trim().slice(0, 40);
       })()`;
       console.log(await evaluate(client, script));
-    } else if (command === 'nav') {
-      // أزرار الشريط السفلي أيقونات من غير نص، فبنلف عليها ونقف عند أول واحدة
-      // بتفتح الشاشة اللي بنستناها.
-      const needle = JSON.stringify(args[0]);
-      const script = `(async function(){
-        var needle = ${needle};
-        var navs = Array.prototype.slice.call(document.querySelectorAll('nav button, nav a, [role=tablist] button'));
-        function visible(el) {
-          if (!el) return false;
-          var r = el.getBoundingClientRect();
-          return r.width > 0 && r.height > 0 && el.offsetParent !== null;
-        }
-        function fire(el) {
-          ['pointerdown','mousedown','pointerup','mouseup','click'].forEach(function(t){
-            var Ctor = t.indexOf('pointer') === 0 ? PointerEvent : MouseEvent;
-            el.dispatchEvent(new Ctor(t, {bubbles: true, cancelable: true, view: window}));
-          });
-        }
-        for (var i = 0; i < navs.length; i++) {
-          fire(navs[i]);
-          await new Promise(function(r){ setTimeout(r, 700); });
-          // النص ممكن يكون موجود في القائمة المخفية، فبنشترط إنه يكون ظاهر فعلاً
-          var hits = Array.prototype.slice.call(document.querySelectorAll('*')).filter(function(el){
-            return el.children.length === 0 && (el.textContent || '').indexOf(needle) !== -1 && visible(el);
-          });
-          if (hits.length) return 'opened at ' + i + ' of ' + navs.length;
-        }
-        return 'not-found in ' + navs.length + ' nav items';
-      })()`;
-      console.log(await evaluate(client, script));
+    } else if (command === 'tap') {
+      const loc = JSON.parse(await evaluate(client, locateScript(args[0] || '', null)));
+      if (!loc.found) {
+        console.log('not-found:' + JSON.stringify(loc).slice(0, 400));
+      } else {
+        await tapPoint(client, loc.x, loc.y);
+        console.log(`tapped:${loc.label} at ${loc.x},${loc.y}`);
+      }
     } else if (command === 'tab') {
-      // التنقل الحقيقي في البرنامج: الشريط السفلي فيه سبعة أو تمانية أقسام
-      // بس، والباقي جوّه «المزيد». الشاشات زي «المستخدمون والمزامنة» مش في
-      // الشريط خالص، فالدوران على أزرار الـnav لوحده ما بيوصلهاش أبداً.
-      //
-      // عناوين الشريط بتتخفي بالـCSS على الشاشات الضيقة (innerText بيرجع فاضي)،
-      // فزرار «المزيد» بيتعرف عليه بـaria-expanded مش بنصه.
-      const needle = JSON.stringify(args[0]);
-      const verify = JSON.stringify(args[1] || '');
-      const script = `(async function(){
-        var needle = ${needle};
-        var verify = ${verify};
-        function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
-        function fire(el){
-          ['pointerdown','mousedown','pointerup','mouseup','click'].forEach(function(t){
-            var Ctor = t.indexOf('pointer') === 0 ? PointerEvent : MouseEvent;
-            el.dispatchEvent(new Ctor(t, {bubbles: true, cancelable: true, view: window}));
-          });
-        }
-        function shown(el){
-          var r = el.getBoundingClientRect();
-          if (!(r.width > 0 && r.height > 0)) return false;
-          var cs = window.getComputedStyle(el);
-          return cs.visibility !== 'hidden' && cs.display !== 'none';
-        }
-        function txt(el){
-          return ((el.innerText || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '')).trim();
-        }
-        function buttons(scope){
-          return Array.prototype.slice.call((scope || document).querySelectorAll('button, [role=tab], [role=button], a')).filter(shown);
-        }
-        var hit = buttons().filter(function(n){
-          return !n.closest('[role=dialog]') && txt(n).indexOf(needle) !== -1;
-        })[0];
-        if (hit) {
-          fire(hit);
-          await sleep(900);
+      // التنقل الحقيقي في البرنامج: الشريط السفلي فيه سبعة أو تمانية أقسام بس،
+      // والباقي جوّه «المزيد». الشاشات زي «المستخدمون والمزامنة» مش في الشريط
+      // خالص، فالدوران على أزرار الـnav لوحده ما بيوصلهاش أبداً.
+      const needle = args[0] || '';
+      const verify = args[1] || '';
+      const direct = JSON.parse(await evaluate(client, locateScript(needle, null)));
+      if (direct.found) {
+        await tapPoint(client, direct.x, direct.y);
+        await sleep(1200);
+      } else {
+        const more = JSON.parse(await evaluate(client, MORE_SCRIPT));
+        if (!more.found) {
+          console.log('no-more-button:' + JSON.stringify(more));
         } else {
-          var dialog = document.querySelector('[role=dialog]');
-          if (!dialog) {
-            var more = buttons().filter(function(n){ return n.hasAttribute('aria-expanded'); })[0]
-                    || buttons().filter(function(n){ return txt(n).indexOf('المزيد') !== -1; })[0];
-            if (!more) return 'no-more-button:' + buttons().length;
-            fire(more);
-            await sleep(1000);
-            dialog = document.querySelector('[role=dialog]');
+          await tapPoint(client, more.x, more.y);
+          await sleep(1300);
+          const dialog = JSON.parse(await evaluate(client, DIALOG_SCRIPT));
+          if (!dialog.open) {
+            console.log('more-did-not-open');
+          } else {
+            const item = JSON.parse(await evaluate(client, locateScript(needle, '[role=dialog]')));
+            if (!item.found) {
+              console.log('not-in-more:' + (dialog.texts || JSON.stringify(item)).slice(0, 400));
+            } else {
+              await tapPoint(client, item.x, item.y);
+              await sleep(1600);
+              let out = 'opened';
+              if (verify) {
+                const seen = await evaluate(
+                  client,
+                  `(document.body.innerText || '').indexOf(${JSON.stringify(verify)}) !== -1`
+                );
+                out += seen ? ' +verified' : ' +missing:' + verify;
+              }
+              console.log(out);
+              return;
+            }
           }
-          if (!dialog) return 'more-did-not-open';
-          hit = buttons(dialog).filter(function(n){ return txt(n).indexOf(needle) !== -1; })[0];
-          if (!hit) return 'not-in-more:' + (dialog.innerText || '').replace(/\\n+/g, ' | ').slice(0, 400);
-          fire(hit);
-          await sleep(1400);
         }
-        var out = 'opened';
-        if (verify) {
-          out += (document.body.innerText || '').indexOf(verify) !== -1 ? ' +verified' : ' +missing:' + verify;
-        }
-        return out;
-      })()`;
-      console.log(await evaluate(client, script));
-    } else if (command === 'dom') {
-      // تشخيص هيكل التنقل من غير ما نبقى محتاجين تشغيل تاني: الشريط وأزراره
-      // وخصائص الـaria بتاعتهم ونص الصفحة اللي ظاهر.
-      const script = `(function(){
-        function box(el){ var r = el.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height); }
-        var navs = Array.prototype.slice.call(document.querySelectorAll('nav, [class*=bottombar]')).map(function(n){
-          return {
-            cls: String(n.className).slice(0, 60),
-            kids: Array.prototype.slice.call(n.querySelectorAll('button')).map(function(b){
-              return {
-                t: (b.innerText || '').trim().slice(0, 20),
-                aria: [b.getAttribute('aria-expanded'), b.getAttribute('aria-label'), b.getAttribute('aria-current')].join('/'),
-                box: box(b)
-              };
-            })
-          };
-        });
-        return JSON.stringify({navs: navs, body: (document.body.innerText || '').replace(/\\n+/g, ' | ').slice(0, 500)});
-      })()`;
-      console.log(await evaluate(client, script));
+      }
+      if (verify) {
+        const seen = await evaluate(
+          client,
+          `(document.body.innerText || '').indexOf(${JSON.stringify(verify)}) !== -1`
+        );
+        console.log('opened' + (seen ? ' +verified' : ' +missing:' + verify));
+      }
     } else if (command === 'setfile') {
       const path = args[0];
       const doc = await client.send('DOM.getDocument', { depth: -1, pierce: true });
