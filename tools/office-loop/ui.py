@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Drive a phone's UI by reading the accessibility dump instead of guessing coordinates.
+
+Coordinates measured from a screenshot are wrong the moment the layout, the font
+scale or the image target changes. The dump gives the real bounds of the node
+that carries the text, so a tap lands on the control itself.
+
+Usage:
+  ui.py SERIAL dump                    print every visible text (debugging)
+  ui.py SERIAL tap TEXT                tap the node whose text/desc contains TEXT
+  ui.py SERIAL wait TEXT [SECONDS]     wait until such a node exists
+  ui.py SERIAL gone TEXT [SECONDS]     wait until no such node exists
+  ui.py SERIAL type VALUE              type into the focused field
+  ui.py SERIAL shot PATH               screencap to a local path
+"""
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+
+
+def adb(serial, *args):
+    return subprocess.run(["adb", "-s", serial, *args], capture_output=True, text=True)
+
+
+def dump_xml(serial):
+    for _ in range(8):
+        adb(serial, "shell", "uiautomator", "dump", "/sdcard/ui.xml")
+        out = adb(serial, "shell", "cat", "/sdcard/ui.xml").stdout
+        match = re.search(r"<hierarchy.*</hierarchy>", out, re.S)
+        if match:
+            return match.group(0)
+        time.sleep(0.4)
+    return ""
+
+
+def nodes(serial):
+    xml = dump_xml(serial)
+    if not xml:
+        return []
+    found = []
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError:
+        return []
+    for node in root.iter("node"):
+        bounds = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+        if not bounds:
+            continue
+        x1, y1, x2, y2 = (int(v) for v in bounds.groups())
+        found.append(
+            {
+                "text": node.get("text", "") or "",
+                "desc": node.get("content-desc", "") or "",
+                "cls": node.get("class", "") or "",
+                "x": (x1 + x2) // 2,
+                "y": (y1 + y2) // 2,
+                "w": x2 - x1,
+                "h": y2 - y1,
+            }
+        )
+    return found
+
+
+def matches(node, needle):
+    return needle in node["text"] or needle in node["desc"]
+
+
+def find(serial, needle):
+    hits = [n for n in nodes(serial) if matches(n, needle)]
+    hits.sort(key=lambda n: n["y"])
+    return hits[0] if hits else None
+
+
+def main():
+    serial, command = sys.argv[1], sys.argv[2]
+    args = sys.argv[3:]
+    if command == "dump":
+        for node in nodes(serial):
+            if node["text"] or node["desc"]:
+                print(f'{node["x"]},{node["y"]}  {node["cls"].split(".")[-1]:12}  {node["text"][:60]!r} {node["desc"][:40]!r}')
+        return 0
+    if command == "tap":
+        deadline = time.time() + float(args[1]) if len(args) > 1 else time.time() + 20
+        while time.time() < deadline:
+            hit = find(serial, args[0])
+            if hit:
+                adb(serial, "shell", "input", "tap", str(hit["x"]), str(hit["y"]))
+                print(f'tapped {args[0]!r} at {hit["x"]},{hit["y"]}')
+                return 0
+            time.sleep(0.6)
+        print(f"not found: {args[0]}", file=sys.stderr)
+        return 3
+    if command == "wait":
+        timeout = float(args[1]) if len(args) > 1 else 30
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if find(serial, args[0]):
+                print(f"found {args[0]!r}")
+                return 0
+            time.sleep(0.6)
+        print(f"timeout waiting for {args[0]}", file=sys.stderr)
+        return 4
+    if command == "gone":
+        timeout = float(args[1]) if len(args) > 1 else 30
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if not find(serial, args[0]):
+                print(f"gone {args[0]!r}")
+                return 0
+            time.sleep(0.6)
+        print(f"still there: {args[0]}", file=sys.stderr)
+        return 5
+    if command == "type":
+        value = args[0].replace(" ", "%s")
+        adb(serial, "shell", "input", "text", value)
+        print(f"typed {len(value)} chars")
+        return 0
+    if command == "shot":
+        raw = subprocess.run(["adb", "-s", serial, "exec-out", "screencap", "-p"], capture_output=True).stdout
+        with open(args[0], "wb") as handle:
+            handle.write(raw)
+        print(f"saved {args[0]} ({len(raw)} bytes)")
+        return 0
+    print(f"unknown command {command}", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
