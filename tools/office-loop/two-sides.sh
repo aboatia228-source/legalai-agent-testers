@@ -118,7 +118,13 @@ fill_field "عنوان تليفون المدير العام" "10.0.2.2:$BRIDGE_P
 shot "$LAWYER" lawyer-addr-typed
 fill_field "كود الربط" "$CODE" "$GATE_CODE_Y"
 shot "$LAWYER" lawyer-gate-filled
-$UI "$LAWYER" tapbutton "اربط وادخل" 30 || { shot "$LAWYER" lawyer-pair-button-missing; exit 1; }
+# زرار الربط ظاهر في الإطار لكن الشجرة ساعات مش بتوريه (المؤشر جوّه خانة
+# والكيبورد لسه بيقفل). بنلمسه بالعنوان، ولو مش موجود بالإحداثي المقاس من إطار
+# الشاشة — والنتيجة هي اللي بتحكم: البوابة تقفل أو رسالة خطأ تظهر.
+GATE_PAIR_Y=1269
+$UI "$LAWYER" tapbutton "اربط وادخل" 20 || adb -s "$LAWYER" shell input tap 540 "$GATE_PAIR_Y"
+sleep 3
+shot "$LAWYER" lawyer-after-pair-tap
 $UI "$LAWYER" gone "اربط وادخل" 90 || { shot "$LAWYER" lawyer-pair-stuck; echo "::error::the lawyer phone did not get past the gate"; exit 1; }
 sleep 3
 shot "$LAWYER" lawyer-home
