@@ -29,7 +29,17 @@ done
 
 say "GM phone: answer «تليفون المدير العام» and let the relay server come up"
 adb -s "$GM" shell am start -W -n "$APP_ACTIVITY" >/dev/null
+echo "role screen tree:"; $UI "$GM" all | head -40
 $UI "$GM" tap "تليفون المدير العام" 60 || { shot "$GM" gm-role-fail; exit 1; }
+sleep 1
+if $UI "$GM" wait "كود الربط" 20 >/dev/null 2>&1; then
+  echo "GM role answered on the first tap"
+else
+  echo "first tap did not answer the role — trying the button's own line"
+  $UI "$GM" tap "هو المكتب بالنسبة للمحامين" 20 || true
+  sleep 1
+  $UI "$GM" wait "كود الربط" 30 || { shot "$GM" gm-role-stuck; echo "::error::the GM role question was not answered"; exit 1; }
+fi
 sleep 2
 echo "after answering GM role:"; $UI "$GM" dump | head -20
 shot "$GM" gm-after-role
@@ -62,6 +72,12 @@ echo
 say "lawyer phone: answer «جهاز محامي» and read the gate"
 adb -s "$LAWYER" shell am start -W -n "$APP_ACTIVITY" >/dev/null
 $UI "$LAWYER" tap "جهاز محامي" 60 || { shot "$LAWYER" lawyer-role-fail; exit 1; }
+sleep 1
+if ! $UI "$LAWYER" wait "اربط بتليفون المدير العام" 15 >/dev/null 2>&1; then
+  echo "first tap did not answer the role — trying the button's own line"
+  $UI "$LAWYER" tap "بيتربط بمكتب بكود ربط" 20 || true
+  sleep 1
+fi
 $UI "$LAWYER" wait "اربط بتليفون المدير العام" 60 || { shot "$LAWYER" lawyer-gate-missing; exit 1; }
 shot "$LAWYER" lawyer-gate
 echo "gate texts:"; $UI "$LAWYER" dump | head -30

@@ -91,10 +91,12 @@ def find(serial, needle):
 def main():
     serial, command = sys.argv[1], sys.argv[2]
     args = sys.argv[3:]
-    if command == "dump":
+    if command in ("dump", "all"):
+        # كل عقدة، عشان نعرف شكل الشجرة الحقيقي في الـWebView قبل ما نختار نص
+        # نلمسه — الأسطر الفاضية بتوري الأزرار اللي نصها متجمّع في عقدة واحدة.
         for node in nodes(serial):
-            if node["text"] or node["desc"]:
-                print(f'{node["x"]},{node["y"]}  {node["cls"].split(".")[-1]:12}  {node["text"][:60]!r} {node["desc"][:40]!r}')
+            if command == "all" or node["text"] or node["desc"]:
+                print(f'{node["x"]},{node["y"]}  {node["w"]}x{node["h"]}  {node["cls"].split(".")[-1]:14}  {node["text"][:70]!r} {node["desc"][:40]!r}')
         return 0
     if command == "tap":
         deadline = time.time() + float(args[1]) if len(args) > 1 else time.time() + 20
