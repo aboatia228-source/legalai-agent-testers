@@ -48,7 +48,8 @@ stub_scan() {
 
 say "wait until both emulators are up and answering adb"
 for serial in "$GM" "$LAWYER"; do
-  adb -s "$serial" wait-for-device || true
+  # adb wait-for-device ما بيرجعش لو الجهاز ما قامش خالص — بمهلة صريحة.
+  timeout 90 adb -s "$serial" wait-for-device || true
   for i in $(seq 1 90); do
     [ "$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
     sleep 2
@@ -58,7 +59,7 @@ done
 
 say "install the same APK on both phones"
 for serial in "$GM" "$LAWYER"; do
-  adb -s "$serial" install -r "$GITHUB_WORKSPACE/app.apk" >/dev/null || { echo "::error::install failed on $serial"; exit 1; }
+  timeout 180 adb -s "$serial" install -r "$GITHUB_WORKSPACE/app.apk" >/dev/null || { echo "::error::install failed on $serial"; exit 1; }
   adb -s "$serial" shell pm clear "$APP_ID" >/dev/null 2>&1 || true
 done
 
@@ -76,12 +77,12 @@ $UI "$GM" gone "أول فتح" 60 || { shot "$GM" gm-role-stuck; echo "::error::
 echo "GM role answered"
 sleep 2
 shot "$GM" gm-home
-adb -s "$GM" root >/dev/null 2>&1 || true
+timeout 60 adb -s "$GM" root >/dev/null 2>&1 || true
 sleep 2
-echo "state file:"; adb -s "$GM" shell cat "/data/data/$APP_ID/files/relay-state.json" 2>&1 | head -5
+echo "state file:"; timeout 60 adb -s "$GM" shell cat "/data/data/$APP_ID/files/relay-state.json" 2>&1 | head -5
 CODE=""
 for i in $(seq 1 30); do
-  CODE=$(adb -s "$GM" shell cat "/data/data/$APP_ID/files/relay-state.json" 2>/dev/null | python3 -c "
+  CODE=$(timeout 60 adb -s "$GM" shell cat "/data/data/$APP_ID/files/relay-state.json" 2>/dev/null | python3 -c "
 import json,sys
 try:
     d=json.load(sys.stdin)
@@ -96,8 +97,8 @@ done
 echo "GM pairing code: $CODE"
 
 say "bridge: host port $BRIDGE_PORT -> GM phone 8099"
-adb -s "$GM" forward --remove "tcp:$BRIDGE_PORT" >/dev/null 2>&1 || true
-adb -s "$GM" forward "tcp:$BRIDGE_PORT" tcp:8099 || { echo "::error::forward failed"; exit 1; }
+timeout 30 adb -s "$GM" forward --remove "tcp:$BRIDGE_PORT" >/dev/null 2>&1 || true
+timeout 30 adb -s "$GM" forward "tcp:$BRIDGE_PORT" tcp:8099 || { echo "::error::forward failed"; exit 1; }
 for i in $(seq 1 30); do
   curl -sf "http://127.0.0.1:$BRIDGE_PORT/api/relay/health" >/dev/null && break
   sleep 1
@@ -194,7 +195,7 @@ echo "after the scan, visible texts:"; $CDP_LAWYER texts | head -c 800 || true
 echo
 
 say "GM phone: the scanned device must be listed"
-adb -s "$GM" shell cat "/data/data/$APP_ID/files/relay-state.json" 2>/dev/null | head -c 900 || true
+timeout 60 adb -s "$GM" shell cat "/data/data/$APP_ID/files/relay-state.json" 2>/dev/null | head -c 900 || true
 echo
 $CDP_GM tab "المستخدمون والمزامنة" "الأجهزة المربوطة" || true
 sleep 4
@@ -205,7 +206,7 @@ echo
 say "lawyer phone: upload a PDF through the card's own modules"
 printf '%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%%%EOF\n' > /tmp/wakeel-9001.pdf
 echo "code-path proof: upload through the card's own modules"
-CODE_NOW=$(adb -s "$GM" shell cat "/data/data/$APP_ID/files/relay-state.json" 2>/dev/null | python3 -c "import json,sys
+CODE_NOW=$(timeout 60 adb -s "$GM" shell cat "/data/data/$APP_ID/files/relay-state.json" 2>/dev/null | python3 -c "import json,sys
 try:
     d=json.load(sys.stdin)
 except Exception:
@@ -223,9 +224,9 @@ sleep 6
 shot "$GM" gm-card-uploads
 $CDP_GM texts | head -c 1500 || true
 echo
-adb -s "$GM" shell cat "/data/data/$APP_ID/files/relay-state.json" 2>/dev/null | head -c 900 || true
+timeout 60 adb -s "$GM" shell cat "/data/data/$APP_ID/files/relay-state.json" 2>/dev/null | head -c 900 || true
 echo
 echo "--- lawyer logcat ---"
-adb -s "$LAWYER" logcat -d -v time 2>/dev/null | grep -iE "relay|legalai|barcode|zxing|capacitor" | tail -40 || true
+timeout 60 adb -s "$LAWYER" logcat -d -v time 2>/dev/null | grep -iE "relay|legalai|barcode|zxing|capacitor" | tail -40 || true
 echo "--- hosts the lawyer app addressed ---"
-adb -s "$LAWYER" logcat -d 2>/dev/null | grep -oE "https?://[^ ]+" | sort | uniq -c | sort -rn | head -20 || true
+timeout 60 adb -s "$LAWYER" logcat -d 2>/dev/null | grep -oE "https?://[^ ]+" | sort | uniq -c | sort -rn | head -20 || true
