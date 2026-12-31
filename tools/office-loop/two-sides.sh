@@ -146,59 +146,30 @@ printf '%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pa
 adb -s "$LAWYER" push /tmp/wakeel-9001.pdf /sdcard/Download/wakeel-9001.pdf >/dev/null || { echo "::error::could not push the PDF"; exit 1; }
 adb -s "$LAWYER" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/wakeel-9001.pdf >/dev/null 2>&1 || true
 
-# سؤال: اللمسة اللي بتضيع هي أول لمسة بعد فتح البرنامج بس (تركيز)، ولا كل
-# شاشة بتاكل أول لمسة؟
-#   probe1: لمسة واحدة على شريحة «غير متصل / مزامنة المكتب»  → لو فتحت، يبقى
-#           اللي كان بيضيع هو أول لمسة بعد الفتح فقط.
-#   probe2: لمسة واحدة على «+ قيد جلسة بالرول» → هل بتتبلع برضه؟
-#   probe3: بعد ما الشيت يتقفل، لمسة واحدة تانية على الشريحة.
-#   probe4: لمسة على منطقة ميتة الأول، وبعدها لمسة واحدة على الزرار.
-echo "probe1: single press on the sync chip"
-$UI "$LAWYER" press 364 197
-sleep 4
-shot "$LAWYER" probe1-chip
-echo "probe2: single press on the session button"
+# فحص إصلاح التركيز: لمسة واحدة على «+ قيد جلسة بالرول» لازم تفتح الشيت من
+# أول مرة. قبل الإصلاح كانت أول لمسة بتتصرف على إنها إدخال تركيز.
+echo "focus check: one press on the session button"
 $UI "$LAWYER" press 540 620
 sleep 4
-shot "$LAWYER" probe2-session
-adb -s "$LAWYER" shell input keyevent 4 >/dev/null 2>&1 || true
-sleep 2
-echo "probe3: single press on the sync chip again"
-$UI "$LAWYER" press 364 197
-sleep 4
-shot "$LAWYER" probe3-chip-again
-echo "probe4: dead area first, then a single press on the session button"
-$UI "$LAWYER" press 540 1250
-sleep 1
-$UI "$LAWYER" press 540 620
-sleep 4
-shot "$LAWYER" probe4-after-dead
-adb -s "$LAWYER" shell input keyevent 4 >/dev/null 2>&1 || true
+shot "$LAWYER" focus-single-press
+# نقفل الشيت بزرار الإغلاق (X) مش بزرار الرجوع: الرجوع بيطلّع من التطبيق لو
+# مفيش حاجة مقفولة، وشوفناه بيوصل للّانشر.
+$UI "$LAWYER" press 141 449
 sleep 2
 
-# شجرة الـWebView على شاشة الرئيسية ساعات بترجع فاضية تمامًا (الجذر بس)،
-# فكل لمسة ليها بديل بإحداثي مقاس من الإطار. اللمس بالعنوان الأول دايمًا.
-tap_or_spot() {
-  local label="$1" x="$2" y="$3"
-  if $UI "$LAWYER" tapbutton "$label" 6 2>/dev/null; then return 0; fi
-  if $UI "$LAWYER" tap "$label" 4 2>/dev/null; then return 0; fi
-  echo "tree has no '$label' — tapping the measured spot $x,$y"
-  $UI "$LAWYER" press "$x" "$y"
-}
-
+# شاشة «المستخدمون والمزامنة» من الدرج (الهامبرجر تحت على الشمال).
 MENU_X=72
 MENU_Y=2088
-SYNC_BTN_X=364
-SYNC_BTN_Y=197
-$UI "$LAWYER" press2 "$SYNC_BTN_X" "$SYNC_BTN_Y"
-sleep 4
-if ! $UI "$LAWYER" wait "المستخدمون والمزامنة" 6 >/dev/null 2>&1; then
-  echo "sync button did not open it — trying the drawer"
-  $UI "$LAWYER" press2 "$MENU_X" "$MENU_Y"
-  sleep 3
-  shot "$LAWYER" lawyer-menu
-  $UI "$LAWYER" tap "المستخدمون والمزامنة" 15 || $UI "$LAWYER" press2 540 1742
-  sleep 3
-fi
+echo "opening the drawer"
+$UI "$LAWYER" press "$MENU_X" "$MENU_Y"
+sleep 3
+shot "$LAWYER" lawyer-drawer
+$UI "$LAWYER" all | head -30
+$UI "$LAWYER" tap "المستخدمون والمزامنة" 20 || $UI "$LAWYER" tapbutton "المستخدمون والمزامنة" 20 || {
+  shot "$LAWYER" lawyer-sync-missing
+  $UI "$LAWYER" all | head -30
+  echo "::error::the sync screen was not reachable from the drawer"
+  exit 1; }
+sleep 3
 shot "$LAWYER" lawyer-sync
 echo "sync screen texts:"; $UI "$LAWYER" all | head -40
