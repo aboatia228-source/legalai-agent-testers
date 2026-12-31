@@ -67,6 +67,37 @@ if [ "$RELAY_PORT" != "0" ]; then
     echo "--- pair answer ---"
     cat "$GITHUB_WORKSPACE/evidence/relay-pair.json" 2>/dev/null || echo "no answer"
     echo
+
+    # رفع مستند حقيقي: PDF صغير بيتولد هنا، بيتسمى بنوعه وتاريخه، وبيتبعت
+    # بتوكن الربط. بعدها بنقرا القائمة من التليفون نفسه — يعني المستند محفوظ
+    # على تليفون المدير العام مش في الهوا.
+    python3 - "$GITHUB_WORKSPACE/evidence/sample-doc.pdf" <<'PYDOC'
+import sys
+body = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n"
+open(sys.argv[1], 'wb').write(body)
+PYDOC
+    TOKEN=$(python3 -c "import json;print(json.load(open('$GITHUB_WORKSPACE/evidence/relay-pair.json')).get('token',''))" 2>/dev/null || true)
+    if [ -n "$TOKEN" ]; then
+      python3 - "$GITHUB_WORKSPACE/evidence/sample-doc.pdf" > "$GITHUB_WORKSPACE/evidence/upload-body.json" <<'PYBODY'
+import base64, json, sys
+data = base64.b64encode(open(sys.argv[1], 'rb').read()).decode()
+json.dump({'fileName': 'توكيل - 9001 - 2026-12-31.pdf', 'docType': 'توكيل',
+           'mimeType': 'application/pdf', 'dataBase64': data}, sys.stdout, ensure_ascii=False)
+PYBODY
+      curl -s -m 10 -X POST "http://127.0.0.1:$RELAY_PORT/api/relay/upload" \
+        -H 'content-type: application/json' -H "authorization: Bearer $TOKEN" \
+        --data-binary "@$GITHUB_WORKSPACE/evidence/upload-body.json" \
+        -o "$GITHUB_WORKSPACE/evidence/relay-upload.json" 2>/dev/null || true
+      echo "--- upload answer ---"
+      cat "$GITHUB_WORKSPACE/evidence/relay-upload.json" 2>/dev/null || echo "no answer"
+      echo
+      curl -s -m 10 "http://127.0.0.1:$RELAY_PORT/api/relay/uploads" \
+        -H "authorization: Bearer $TOKEN" \
+        -o "$GITHUB_WORKSPACE/evidence/relay-uploads.json" 2>/dev/null || true
+      echo "--- uploads on the phone ---"
+      cat "$GITHUB_WORKSPACE/evidence/relay-uploads.json" 2>/dev/null || echo "no answer"
+      echo
+    fi
   fi
 fi
 echo "walker exit: $WALK"
