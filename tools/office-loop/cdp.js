@@ -11,6 +11,7 @@
  *   node cdp.js <port> click "<نص الزرار>"
  *   node cdp.js <port> tab "<نص الشاشة>" ["<نص لازم يظهر بعدها>"]
  *   node cdp.js <port> setfile "<مسار الملف على الجهاز>" ["<اسم الحقل>"]
+ *   node cdp.js <port> dom   (هيكل الشريط السفلي وخصائص الـaria)
  *   node cdp.js <port> texts
  */
 const WebSocket = require('ws');
@@ -126,6 +127,9 @@ async function evaluate(client, expression) {
       // التنقل الحقيقي في البرنامج: الشريط السفلي فيه سبعة أو تمانية أقسام
       // بس، والباقي جوّه «المزيد». الشاشات زي «المستخدمون والمزامنة» مش في
       // الشريط خالص، فالدوران على أزرار الـnav لوحده ما بيوصلهاش أبداً.
+      //
+      // عناوين الشريط بتتخفي بالـCSS على الشاشات الضيقة (innerText بيرجع فاضي)،
+      // فزرار «المزيد» بيتعرف عليه بـaria-expanded مش بنصه.
       const needle = JSON.stringify(args[0]);
       const verify = JSON.stringify(args[1] || '');
       const script = `(async function(){
@@ -138,31 +142,36 @@ async function evaluate(client, expression) {
             el.dispatchEvent(new Ctor(t, {bubbles: true, cancelable: true, view: window}));
           });
         }
-        // الشريط السفلي position: fixed، وoffsetParent بيبقى null لأي عنصر
-        // متثبت — فالفحص بيه كان بيرمي الشريط كله ويرجع «مفيش زرار المزيد».
         function shown(el){
           var r = el.getBoundingClientRect();
           if (!(r.width > 0 && r.height > 0)) return false;
           var cs = window.getComputedStyle(el);
-          return cs.visibility !== 'hidden' && cs.display !== 'none' && cs.opacity !== '0';
+          return cs.visibility !== 'hidden' && cs.display !== 'none';
         }
-        function all(sel){ return Array.prototype.slice.call(document.querySelectorAll(sel)).filter(shown); }
-        function withText(sel){ return all(sel).filter(function(n){ return (n.innerText || n.textContent || '').indexOf(needle) !== -1; })[0]; }
-        var hit = withText('nav.app-bottombar button');
+        function txt(el){
+          return ((el.innerText || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '')).trim();
+        }
+        function buttons(scope){
+          return Array.prototype.slice.call((scope || document).querySelectorAll('button, [role=tab], [role=button], a')).filter(shown);
+        }
+        var hit = buttons().filter(function(n){
+          return !n.closest('[role=dialog]') && txt(n).indexOf(needle) !== -1;
+        })[0];
         if (hit) {
           fire(hit);
           await sleep(900);
         } else {
           var dialog = document.querySelector('[role=dialog]');
           if (!dialog) {
-            var more = all('nav.app-bottombar button').filter(function(n){ return (n.innerText || '').indexOf('المزيد') !== -1; })[0];
-            if (!more) return 'no-more-button';
+            var more = buttons().filter(function(n){ return n.hasAttribute('aria-expanded'); })[0]
+                    || buttons().filter(function(n){ return txt(n).indexOf('المزيد') !== -1; })[0];
+            if (!more) return 'no-more-button:' + buttons().length;
             fire(more);
             await sleep(1000);
             dialog = document.querySelector('[role=dialog]');
           }
           if (!dialog) return 'more-did-not-open';
-          hit = withText('[role=dialog] button');
+          hit = buttons(dialog).filter(function(n){ return txt(n).indexOf(needle) !== -1; })[0];
           if (!hit) return 'not-in-more:' + (dialog.innerText || '').replace(/\\n+/g, ' | ').slice(0, 400);
           fire(hit);
           await sleep(1400);
@@ -172,6 +181,26 @@ async function evaluate(client, expression) {
           out += (document.body.innerText || '').indexOf(verify) !== -1 ? ' +verified' : ' +missing:' + verify;
         }
         return out;
+      })()`;
+      console.log(await evaluate(client, script));
+    } else if (command === 'dom') {
+      // تشخيص هيكل التنقل من غير ما نبقى محتاجين تشغيل تاني: الشريط وأزراره
+      // وخصائص الـaria بتاعتهم ونص الصفحة اللي ظاهر.
+      const script = `(function(){
+        function box(el){ var r = el.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height); }
+        var navs = Array.prototype.slice.call(document.querySelectorAll('nav, [class*=bottombar]')).map(function(n){
+          return {
+            cls: String(n.className).slice(0, 60),
+            kids: Array.prototype.slice.call(n.querySelectorAll('button')).map(function(b){
+              return {
+                t: (b.innerText || '').trim().slice(0, 20),
+                aria: [b.getAttribute('aria-expanded'), b.getAttribute('aria-label'), b.getAttribute('aria-current')].join('/'),
+                box: box(b)
+              };
+            })
+          };
+        });
+        return JSON.stringify({navs: navs, body: (document.body.innerText || '').replace(/\\n+/g, ' | ').slice(0, 500)});
       })()`;
       console.log(await evaluate(client, script));
     } else if (command === 'setfile') {

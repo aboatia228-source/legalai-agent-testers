@@ -208,6 +208,7 @@ echo "code for the proof: $CODE_NOW"
 echo "GM phone: the card must show the document received"
 echo "GM phone: «المزيد» → «المستخدمون والمزامنة» — الكارت بيقرا ملف الحالة"
 # الكارت بيقرا الحالة كل 5 ثواني، فبنستنى دورة واحدة قبل الإطار.
+echo "GM nav structure:"; $CDP_GM dom || true
 $CDP_GM tab "المستخدمون والمزامنة" "توكيل" || echo "gm sync screen not found"
 sleep 6
 shot "$GM" gm-sync
