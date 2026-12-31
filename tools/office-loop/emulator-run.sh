@@ -7,6 +7,13 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 
 adb install -r "$GITHUB_WORKSPACE/app.apk" || { echo "::error::the APK did not install"; exit 1; }
 
+# تثبيت نظيف: مسح بيانات التطبيق بيخلي الجهاز يبدأ من غير دور محفوظ ولا ربط،
+# وده اللي بيورّي بوابة أول فتح الحقيقية بدل حالة جهاز متسجل.
+if [ "${CLEAR_APP_DATA:-0}" = "1" ]; then
+  adb shell pm clear "$APP_ID" >/dev/null 2>&1 || true
+  echo "app data cleared before the walk"
+fi
+
 if [ "${PAIR:-true}" = "true" ]; then
   echo "pairing the phone with the office at ${OFFICE_ADDRESS}"
   python3 "$ROOT/tools/office-loop/drive-phone.py" || echo "::warning::the pairing driver exited $?"

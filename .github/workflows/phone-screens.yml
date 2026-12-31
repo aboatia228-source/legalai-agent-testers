@@ -49,6 +49,9 @@ on:
       app_subdir:
         description: Folder inside the app repository that holds the office app (office, or app in the relay repository)
         default: office
+      clear_app_data:
+        description: Wipe the app's data before the walk (a true first-run device)
+        default: "0"
       emulator_target:
         description: "Emulator image target: default (AOSP, no Google Play services) or google_apis"
         default: default
@@ -71,6 +74,7 @@ jobs:
       OFFICE_OFFLINE_MS: ${{ inputs.office_offline_ms }}
       OFFICE_HANG_MS: ${{ inputs.office_hang_ms }}
       SETTLE_MS: ${{ inputs.settle_ms }}
+      CLEAR_APP_DATA: ${{ inputs.clear_app_data }}
       STABLE_MS: ${{ inputs.stable_ms }}
     steps:
       - uses: actions/checkout@v4
