@@ -146,15 +146,35 @@ printf '%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pa
 adb -s "$LAWYER" push /tmp/wakeel-9001.pdf /sdcard/Download/wakeel-9001.pdf >/dev/null || { echo "::error::could not push the PDF"; exit 1; }
 adb -s "$LAWYER" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/wakeel-9001.pdf >/dev/null 2>&1 || true
 
-# تشخيص: أول لمسة على الشاشة بتتبلع، والتانية هي اللي بتنفّذ. بنلمس الزرار
-# مرتين، بنصوّر (لازم يفتح شيت «قيد جلسة»)، وبعدين نقفل الشيت بـBACK.
-echo "diagnostic: does the home screen take taps?"
-$UI "$LAWYER" press2 540 620
-sleep 3
-shot "$LAWYER" diag-session-tap
+# سؤال: اللمسة اللي بتضيع هي أول لمسة بعد فتح البرنامج بس (تركيز)، ولا كل
+# شاشة بتاكل أول لمسة؟
+#   probe1: لمسة واحدة على شريحة «غير متصل / مزامنة المكتب»  → لو فتحت، يبقى
+#           اللي كان بيضيع هو أول لمسة بعد الفتح فقط.
+#   probe2: لمسة واحدة على «+ قيد جلسة بالرول» → هل بتتبلع برضه؟
+#   probe3: بعد ما الشيت يتقفل، لمسة واحدة تانية على الشريحة.
+#   probe4: لمسة على منطقة ميتة الأول، وبعدها لمسة واحدة على الزرار.
+echo "probe1: single press on the sync chip"
+$UI "$LAWYER" press 364 197
+sleep 4
+shot "$LAWYER" probe1-chip
+echo "probe2: single press on the session button"
+$UI "$LAWYER" press 540 620
+sleep 4
+shot "$LAWYER" probe2-session
 adb -s "$LAWYER" shell input keyevent 4 >/dev/null 2>&1 || true
 sleep 2
-shot "$LAWYER" diag-closed
+echo "probe3: single press on the sync chip again"
+$UI "$LAWYER" press 364 197
+sleep 4
+shot "$LAWYER" probe3-chip-again
+echo "probe4: dead area first, then a single press on the session button"
+$UI "$LAWYER" press 540 1250
+sleep 1
+$UI "$LAWYER" press 540 620
+sleep 4
+shot "$LAWYER" probe4-after-dead
+adb -s "$LAWYER" shell input keyevent 4 >/dev/null 2>&1 || true
+sleep 2
 
 # شجرة الـWebView على شاشة الرئيسية ساعات بترجع فاضية تمامًا (الجذر بس)،
 # فكل لمسة ليها بديل بإحداثي مقاس من الإطار. اللمس بالعنوان الأول دايمًا.
