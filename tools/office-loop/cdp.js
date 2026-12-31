@@ -88,6 +88,21 @@ async function evaluate(client, expression) {
         return 'clicked:' + (hit.innerText || '').trim().slice(0, 40);
       })()`;
       console.log(await evaluate(client, script));
+    } else if (command === 'nav') {
+      // أزرار الشريط السفلي أيقونات من غير نص، فبنلف عليها ونقف عند أول واحدة
+      // بتفتح الشاشة اللي بنستناها.
+      const needle = JSON.stringify(args[0]);
+      const script = `(async function(){
+        var needle = ${needle};
+        var navs = Array.prototype.slice.call(document.querySelectorAll('nav button, nav a, [role=tablist] button'));
+        for (var i = 0; i < navs.length; i++) {
+          navs[i].click();
+          await new Promise(function(r){ setTimeout(r, 700); });
+          if (document.body.innerText.indexOf(needle) !== -1) return 'opened at ' + i + ' of ' + navs.length;
+        }
+        return 'not-found in ' + navs.length + ' nav items';
+      })()`;
+      console.log(await evaluate(client, script));
     } else if (command === 'setfile') {
       const path = args[0];
       const doc = await client.send('DOM.getDocument', { depth: -1, pierce: true });

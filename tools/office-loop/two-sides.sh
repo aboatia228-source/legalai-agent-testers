@@ -169,7 +169,7 @@ CDP_LAWYER="bash $(dirname "$0")/cdp-run.sh $LAWYER"
 CDP_GM="bash $(dirname "$0")/cdp-run.sh $GM"
 
 echo "lawyer: open the sync screen through the app's own button"
-$CDP_LAWYER click "مزامنة المكتب" || { shot "$LAWYER" lawyer-sync-missing; echo "::error::the sync button was not reachable"; exit 1; }
+$CDP_LAWYER nav "المستخدمون والمزامنة" || { shot "$LAWYER" lawyer-sync-missing; echo "::error::the sync screen was not reachable"; exit 1; }
 sleep 3
 shot "$LAWYER" lawyer-sync
 $CDP_LAWYER texts | head -c 1200 || true
@@ -188,7 +188,7 @@ $CDP_LAWYER texts | head -c 1200 || true
 echo
 
 echo "GM phone: the card must show the document received"
-$CDP_GM click "مزامنة المكتب" || echo "gm sync button not found"
+$CDP_GM nav "المستخدمون والمزامنة" || echo "gm sync screen not found"
 sleep 3
 shot "$GM" gm-sync
 $CDP_GM texts | head -c 1200 || true
