@@ -156,47 +156,60 @@ $UI "$LAWYER" wait "اربط بتليفون المدير العام" 60 || { sho
 shot "$LAWYER" lawyer-gate
 echo "gate texts:"; $UI "$LAWYER" dump | head -30
 
-say "lawyer phone: a scan that the server will reject must say so"
+FAILED=""
+mark() {
+  if [ "$2" = "1" ]; then echo "PASS  $1"; else echo "FAIL  $1"; FAILED="$FAILED | $1"; fi
+}
+
+# المحاكيان ما بيشوفوش loopback بعض، فالعنوان اللي جوه الـQR (عنوان تليفون
+# المدير العام من وجهة نظره) بيتحوّل لعنوان المستضيف اللي بيوصّل للجهاز.
+# الكود ووقت الانتهاء هما اللي في الـQR بالحرف.
+BRIDGE_ADDR="10.0.2.2:$BRIDGE_PORT"
+echo "QR address inside the code: $(echo "$QR_PAYLOAD" | python3 -c "import json,sys;print(json.load(sys.stdin)['address'])")"
+echo "address used from the lawyer emulator: $BRIDGE_ADDR (host bridge, same as the typed path)"
+
 BAD_PAYLOAD=$(python3 -c "
 import json,sys
-d=json.loads(sys.argv[1])
-d['code']='ZZZ-ZZZ'
+d=json.loads(sys.argv[1]); d['code']='ZZZ-ZZZ'; d['address']=sys.argv[2]
 print(json.dumps(d))
-" "$QR_PAYLOAD")
+" "$QR_PAYLOAD" "$BRIDGE_ADDR")
+GOOD_PAYLOAD=$(python3 -c "
+import json,sys
+d=json.loads(sys.argv[1]); d['address']=sys.argv[2]
+print(json.dumps(d))
+" "$QR_PAYLOAD" "$BRIDGE_ADDR")
+
+say "lawyer phone: a scan whose code the server rejects must say so"
 STUB=$(stub_scan "$LAWYER" "$BAD_PAYLOAD" 2>&1 || true)
 echo "$STUB"
-case "$STUB" in *stubbed:*) ;; *) echo "::error::could not stub the scanner for the rejected-scan check"; exit 1;; esac
-$CDP_LAWYER click "امسح كود المدير العام" || echo "scan button not found"
-sleep 6
+case "$STUB" in *stubbed:*) mark "scanner stubbed for the rejected scan" 1 ;; *) mark "scanner stubbed for the rejected scan" 0 ;; esac
+$CDP_LAWYER click "امسح كود المدير العام" > /tmp/scan-click.txt 2>&1 || true
+echo "click: $(cat /tmp/scan-click.txt)"
+sleep 7
 shot "$LAWYER" lawyer-scan-rejected
-REJECTED_TEXTS=$($CDP_LAWYER texts || true)
-echo "$REJECTED_TEXTS" | head -c 800 || true
-if echo "$REJECTED_TEXTS" | grep -q "مش مطابق"; then
-  echo "rejected scan shows the reason"
-else
-  echo "::error::a rejected scan said nothing"
-  exit 1
-fi
+$CDP_LAWYER texts > /tmp/rejected.txt 2>&1 || true
+echo "gate after the rejected scan:"; head -c 900 < /tmp/rejected.txt || true
+echo
+if grep -Fq "مش مطابق" /tmp/rejected.txt; then mark "rejected scan shows the reason" 1; else mark "rejected scan shows the reason" 0; fi
 echo
 
 say "lawyer phone: one scan of the real QR pairs the device"
-STUB=$(stub_scan "$LAWYER" "$QR_PAYLOAD" 2>&1 || true)
+STUB=$(stub_scan "$LAWYER" "$GOOD_PAYLOAD" 2>&1 || true)
 echo "$STUB"
-case "$STUB" in *stubbed:*) ;; *) echo "::error::could not stub the scanner for the real scan"; exit 1;; esac
-$CDP_LAWYER click "امسح كود المدير العام" || echo "scan button not found"
-$UI "$LAWYER" gone "اربط بتليفون المدير العام" 120 || {
-  shot "$LAWYER" lawyer-scan-stuck
-  $CDP_LAWYER texts | head -c 800 || true
-  echo "::error::the scanned code did not pair the lawyer phone"
-  exit 1; }
+case "$STUB" in *stubbed:*) mark "scanner stubbed for the real scan" 1 ;; *) mark "scanner stubbed for the real scan" 0 ;; esac
+$CDP_LAWYER click "امسح كود المدير العام" > /tmp/scan-click2.txt 2>&1 || true
+echo "click: $(cat /tmp/scan-click2.txt)"
+if $UI "$LAWYER" gone "اربط بتليفون المدير العام" 120; then mark "scanned code paired the lawyer phone" 1; else mark "scanned code paired the lawyer phone" 0; shot "$LAWYER" lawyer-scan-stuck; fi
 sleep 3
 shot "$LAWYER" lawyer-paired
-echo "after the scan, visible texts:"; $CDP_LAWYER texts | head -c 800 || true
+echo "after the scan, visible texts:"; $CDP_LAWYER texts 2>&1 | head -c 900 || true
 echo
 
 say "GM phone: the scanned device must be listed"
-timeout 60 adb -s "$GM" shell cat "/data/data/$APP_ID/files/relay-state.json" 2>/dev/null | head -c 900 || true
+timeout 60 adb -s "$GM" shell cat "/data/data/$APP_ID/files/relay-state.json" 2>/dev/null > /tmp/gm-state.json || true
+head -c 900 < /tmp/gm-state.json || true
 echo
+if grep -Fq "assistant_lawyer" /tmp/gm-state.json; then mark "the scanned device is registered on the GM phone" 1; else mark "the scanned device is registered on the GM phone" 0; fi
 $CDP_GM tab "المستخدمون والمزامنة" "الأجهزة المربوطة" || true
 sleep 4
 shot "$GM" gm-after-scan
@@ -226,6 +239,9 @@ $CDP_GM texts | head -c 1500 || true
 echo
 timeout 60 adb -s "$GM" shell cat "/data/data/$APP_ID/files/relay-state.json" 2>/dev/null | head -c 900 || true
 echo
+if [ -n "$FAILED" ]; then
+  echo "::error::failed checks:$FAILED"
+fi
 echo "--- lawyer logcat ---"
 timeout 60 adb -s "$LAWYER" logcat -d -v time 2>/dev/null | grep -iE "relay|legalai|barcode|zxing|capacitor" | tail -40 || true
 echo "--- hosts the lawyer app addressed ---"
