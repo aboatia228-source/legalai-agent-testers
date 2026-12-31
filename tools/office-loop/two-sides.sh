@@ -172,6 +172,7 @@ echo "lawyer: open the sync screen through the app's own button"
 # «المستخدمون والمزامنة» مش في الشريط السفلي على أي جهاز — مكانها جوّه «المزيد».
 # tab بيفتح «المزيد» وبيدوس العنصر جواه. على تليفون المدير العام بيوصل؛ على جهاز
 # محامي الشاشة نفسها مش ممنوحة لدوره، والناتج بيطبع محتويات «المزيد» عنده كدليل.
+$CDP_LAWYER more || true
 $CDP_LAWYER tab "المستخدمون والمزامنة" "رفع المستند" || echo "lawyer sync screen not reachable (see the list above)"
 sleep 3
 shot "$LAWYER" lawyer-sync
@@ -209,10 +210,12 @@ echo "GM phone: the card must show the document received"
 echo "GM phone: «المزيد» → «المستخدمون والمزامنة» — الكارت بيقرا ملف الحالة"
 # الكارت بيقرا الحالة كل 5 ثواني، فبنستنى دورة واحدة قبل الإطار.
 echo "GM nav structure:"; $CDP_GM dom || true
-$CDP_GM tab "المستخدمون والمزامنة" "توكيل" || echo "gm sync screen not found"
+echo "GM «المزيد» diagnosis:"; $CDP_GM more || true
+$CDP_GM tab "المستخدمون والمزامنة" "مستندات مستلمة" || echo "gm sync screen not found"
 sleep 6
 shot "$GM" gm-sync
-$CDP_GM tab "المستخدمون والمزامنة" "توكيل" || true
+$CDP_GM texts | head -c 2000 || true
+$CDP_GM tab "المستخدمون والمزامنة" "مستندات مستلمة" || true
 sleep 2
 shot "$GM" gm-card-uploads
 $CDP_GM texts | head -c 1500 || true

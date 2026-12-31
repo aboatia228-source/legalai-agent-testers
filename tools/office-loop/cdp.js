@@ -16,6 +16,7 @@
  *   node cdp.js <port> click "<نص>"   (حدث مركّب — للتشخيص)
  *   node cdp.js <port> tap "<نص>"     (لمسة حقيقية على العنصر بالنص)
  *   node cdp.js <port> tab "<نص الشاشة>" ["<نص لازم يظهر بعدها>"]
+ *   node cdp.js <port> more          (تشخيص فتح «المزيد»)
  *   node cdp.js <port> setfile "<مسار الملف على الجهاز>"
  */
 const WebSocket = require('ws');
@@ -119,9 +120,50 @@ function locateScript(needle, scopeSelector) {
     }
     hit.scrollIntoView({ block: 'center' });
     var r = hit.getBoundingClientRect();
-    return JSON.stringify({ found: true, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), label: txt(hit).slice(0, 30) });
+    return JSON.stringify({ found: true, index: nodes.indexOf(hit), x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), label: txt(hit).slice(0, 30) });
   })()`;
 }
+
+/**
+ * ضغطة بكود الصفحة نفسها: el.click() بينادي نفس onClick اللي الإصبع بينادي
+ * عليه. مفيش هنا أي event مركّب بالجافاسكريبت.
+ */
+function clickIndexScript(needle, scopeSelector) {
+  return `(function(){
+    var needle = ${JSON.stringify(needle)};
+    var scope = ${JSON.stringify(scopeSelector)} ? document.querySelector(${JSON.stringify(scopeSelector)}) : document;
+    if (!scope) return 'no-scope';
+    function txt(el){
+      return ((el.innerText || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || '')).trim();
+    }
+    function shown(el){
+      var r = el.getBoundingClientRect();
+      if (!(r.width > 0 && r.height > 0)) return false;
+      var cs = getComputedStyle(el);
+      return cs.visibility !== 'hidden' && cs.display !== 'none';
+    }
+    var nodes = Array.prototype.slice.call(scope.querySelectorAll('button, [role=tab], [role=button], a')).filter(shown);
+    var hit = nodes.filter(function(n){ return txt(n).indexOf(needle) !== -1; })[0];
+    if (!hit) return 'not-found';
+    hit.click();
+    return 'clicked:' + txt(hit).slice(0, 30);
+  })()`;
+}
+
+const CLICK_MORE_SCRIPT = `(function(){
+  function shown(el){
+    var r = el.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) return false;
+    var cs = getComputedStyle(el);
+    return cs.visibility !== 'hidden' && cs.display !== 'none';
+  }
+  var nodes = Array.prototype.slice.call(document.querySelectorAll('button')).filter(shown);
+  var hit = nodes.filter(function(n){ return n.hasAttribute('aria-expanded'); })[0]
+        || nodes.filter(function(n){ return (n.innerText || '').indexOf('المزيد') !== -1; })[0];
+  if (!hit) return 'no-more-button';
+  hit.click();
+  return 'clicked-more:before=' + hit.getAttribute('aria-expanded');
+})()`;
 
 /** زرار «المزيد» في الشريط السفلي: بيتعرف عليه بـaria-expanded لأن عنوانه مخفي. */
 const MORE_SCRIPT = `(function(){
@@ -201,50 +243,56 @@ const DIALOG_SCRIPT = `(function(){
       // التنقل الحقيقي في البرنامج: الشريط السفلي فيه سبعة أو تمانية أقسام بس،
       // والباقي جوّه «المزيد». الشاشات زي «المستخدمون والمزامنة» مش في الشريط
       // خالص، فالدوران على أزرار الـnav لوحده ما بيوصلهاش أبداً.
+      // الضغط بـel.click() — نفس onClick اللي الإصبع بينادي عليه.
       const needle = args[0] || '';
       const verify = args[1] || '';
+      let status = 'unknown';
       const direct = JSON.parse(await evaluate(client, locateScript(needle, null)));
       if (direct.found) {
-        await tapPoint(client, direct.x, direct.y);
-        await sleep(1200);
+        status = await evaluate(client, clickIndexScript(needle, null));
+        await sleep(1300);
       } else {
-        const more = JSON.parse(await evaluate(client, MORE_SCRIPT));
-        if (!more.found) {
-          console.log('no-more-button:' + JSON.stringify(more));
+        const moreLoc = JSON.parse(await evaluate(client, MORE_SCRIPT));
+        if (!moreLoc.found) {
+          status = 'no-more-button:' + JSON.stringify(moreLoc);
         } else {
-          await tapPoint(client, more.x, more.y);
+          const moreClick = await evaluate(client, CLICK_MORE_SCRIPT);
           await sleep(1300);
           const dialog = JSON.parse(await evaluate(client, DIALOG_SCRIPT));
           if (!dialog.open) {
-            console.log('more-did-not-open');
+            status = 'more-did-not-open (' + moreClick + ')';
           } else {
-            const item = JSON.parse(await evaluate(client, locateScript(needle, '[role=dialog]')));
-            if (!item.found) {
-              console.log('not-in-more:' + (dialog.texts || JSON.stringify(item)).slice(0, 400));
+            const itemClick = await evaluate(client, clickIndexScript(needle, '[role=dialog]'));
+            if (itemClick === 'not-found') {
+              status = 'not-in-more:' + (dialog.texts || '').slice(0, 400);
             } else {
-              await tapPoint(client, item.x, item.y);
               await sleep(1600);
-              let out = 'opened';
-              if (verify) {
-                const seen = await evaluate(
-                  client,
-                  `(document.body.innerText || '').indexOf(${JSON.stringify(verify)}) !== -1`
-                );
-                out += seen ? ' +verified' : ' +missing:' + verify;
-              }
-              console.log(out);
-              return;
+              status = 'opened';
             }
           }
         }
       }
-      if (verify) {
+      if (verify && status === 'opened') {
         const seen = await evaluate(
           client,
           `(document.body.innerText || '').indexOf(${JSON.stringify(verify)}) !== -1`
         );
-        console.log('opened' + (seen ? ' +verified' : ' +missing:' + verify));
+        status += seen ? ' +verified' : ' +missing:' + verify;
       }
+      console.log(status);
+    } else if (command === 'more') {
+      // تشخيص فتح «المزيد»: aria-expanded قبل وبعد، والشيت في الـDOM ولا لأ.
+      const before = await evaluate(client, `(function(){var b=document.querySelector('[aria-expanded]');return b?b.getAttribute('aria-expanded'):'none';})()`);
+      const clicked = await evaluate(client, CLICK_MORE_SCRIPT);
+      await sleep(1200);
+      const after = await evaluate(client, `JSON.stringify({
+        aria: (function(){var b=document.querySelector('[aria-expanded]');return b?b.getAttribute('aria-expanded'):'none';})(),
+        groups: document.querySelectorAll('.more-groups').length,
+        dialogs: document.querySelectorAll('[role=dialog]').length,
+        items: document.querySelectorAll('.more-groups__item').length,
+        body: (document.body.innerText||'').replace(/\n+/g,' | ').slice(0,300)
+      })`);
+      console.log('before=' + before + ' ' + clicked + ' after=' + after);
     } else if (command === 'setfile') {
       const path = args[0];
       const doc = await client.send('DOM.getDocument', { depth: -1, pierce: true });
