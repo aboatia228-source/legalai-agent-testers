@@ -125,10 +125,16 @@ GATE_PAIR_Y=1269
 $UI "$LAWYER" tapbutton "اربط وادخل" 20 || adb -s "$LAWYER" shell input tap 540 "$GATE_PAIR_Y"
 sleep 3
 shot "$LAWYER" lawyer-after-pair-tap
-$UI "$LAWYER" gone "اربط وادخل" 90 || { shot "$LAWYER" lawyer-pair-stuck; echo "::error::the lawyer phone did not get past the gate"; exit 1; }
+# الزرار بيكتب «بيربط…» وهو شغال، فاختفاء نصه مش دليل على النجاح. اللي بنستناه
+# هو اختفاء عنوان البوابة نفسه وظهور البرنامج.
+$UI "$LAWYER" gone "اربط بتليفون المدير العام" 120 || {
+  shot "$LAWYER" lawyer-pair-stuck
+  $UI "$LAWYER" dump | head -20
+  echo "::error::the lawyer phone did not get past the gate"
+  exit 1; }
 sleep 3
 shot "$LAWYER" lawyer-home
-echo "after pairing, visible texts:"; $UI "$LAWYER" dump | head -25
+echo "after pairing, visible texts:"; $UI "$LAWYER" all | head -30
 
 say "GM phone: the paired device must be listed"
 shot "$GM" gm-after-pair
@@ -140,7 +146,7 @@ printf '%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pa
 adb -s "$LAWYER" push /tmp/wakeel-9001.pdf /sdcard/Download/wakeel-9001.pdf >/dev/null || { echo "::error::could not push the PDF"; exit 1; }
 adb -s "$LAWYER" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/wakeel-9001.pdf >/dev/null 2>&1 || true
 
-$UI "$LAWYER" tapbutton "مزامنة المكتب" 30 || $UI "$LAWYER" tap "مزامنة المكتب" 30 || { shot "$LAWYER" lawyer-sync-tab-missing; exit 1; }
+$UI "$LAWYER" tapbutton "مزامنة المكتب" 20 || $UI "$LAWYER" tapbutton "المستخدمون والمزامنة" 20 || $UI "$LAWYER" tap "المزامنة" 20 || { shot "$LAWYER" lawyer-sync-tab-missing; $UI "$LAWYER" all | head -30; exit 1; }
 sleep 2
 shot "$LAWYER" lawyer-sync
 echo "sync screen texts:"; $UI "$LAWYER" dump | head -40
