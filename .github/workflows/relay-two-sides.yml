@@ -2,6 +2,10 @@
 # the GM phone serves, the lawyer phone pairs to it with the code, enters the
 # app on its own store, and uploads a PDF. The host is the bridge between the
 # two emulators' loopback (adb forward), so the HTTP path is real.
+#
+# المحاكي الأول بيتفتح بالأكشن المعروف (هو اللي بيجهّز الصورة والـAVD)،
+# والتاني بيتفتح من جوه السكربت بنفس الصورة اللي اتثبتت. جمع اللوجات برضه
+# جوه السكربت، لأن بعد ما الأكشن يخلص المحاكيين بيقفلوا.
 name: Relay two sides
 on:
   workflow_dispatch:
@@ -21,7 +25,7 @@ permissions:
 jobs:
   two-sides:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 75
     env:
       APP_ID: com.legalai.lawyerpro.main
       GM_SERIAL: emulator-5554
@@ -49,72 +53,58 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: pip install -q pillow
       - name: Two emulators, real APK on both
-        run: |
-          set -uo pipefail
-          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
-          export ANDROID_SDK_ROOT="$SDK" ANDROID_HOME="$SDK"
-          # adb و avdmanager و sdkmanager مش على PATH افتراضيًا في السكربت الحر.
-          export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH"
-          for entry in "$SDK/platform-tools" "$SDK/emulator" "$SDK/cmdline-tools/latest/bin"; do
-            echo "$entry" >> "$GITHUB_PATH"
-          done
-          IMAGE="system-images;android-33;default;x86_64"
-          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "$IMAGE" "platforms;android-33" >/dev/null 2>&1 || true
-          for avd in gm lawyer; do
-            echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n "$avd" -k "$IMAGE" -d pixel_6 --force >/dev/null 2>&1 || true
-          done
-          # المحاكي الأول يتفتح ويتأكد إنه بوت، وبعدين التاني: لو الاتنين اشتغلوا
-          # مع بعض وأحدهم وقع، اللوج بيبقى متلخبط والانتظار بيقف على الفاضي.
-          start_emulator() {
-            local avd="$1" port="$2"
-            nohup "$SDK/emulator/emulator" -avd "$avd" -port "$port" -no-window -no-audio \
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: |
+            set -uo pipefail
+            SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+            export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH"
+            echo "--- phones before ---"; adb devices
+
+            echo "--- second emulator (lawyer) ---"
+            echo no | avdmanager create avd -n lawyer -k "system-images;android-33;default;x86_64" -d pixel_6 --force
+            nohup "$SDK/emulator/emulator" -avd lawyer -port 5556 -no-window -no-audio \
               -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 \
-              > "$GITHUB_WORKSPACE/$avd-emulator.log" 2>&1 &
-            echo "started $avd on port $port"
-          }
-          wait_booted() {
-            local serial="$1" log="$2"
-            echo "waiting for $serial"
-            timeout 420 adb -s "$serial" wait-for-device || {
-              echo "::error::$serial never appeared"; tail -40 "$log"; return 1; }
-            local booted=""
+              > "$GITHUB_WORKSPACE/lawyer-emulator.log" 2>&1 &
+            timeout 420 adb -s emulator-5556 wait-for-device || { echo "::error::lawyer emulator never appeared"; tail -40 "$GITHUB_WORKSPACE/lawyer-emulator.log"; exit 1; }
+            BOOTED=""
             for i in $(seq 1 150); do
-              booted=$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
-              [ "$booted" = "1" ] && break
+              BOOTED=$(adb -s emulator-5556 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+              [ "$BOOTED" = "1" ] && break
               sleep 2
             done
-            [ "$booted" = "1" ] || { echo "::error::$serial did not finish booting"; tail -40 "$log"; return 1; }
-            adb -s "$serial" shell settings put global window_animation_scale 0 || true
-            adb -s "$serial" shell settings put global transition_animation_scale 0 || true
-            adb -s "$serial" shell settings put global animator_duration_scale 0 || true
-            echo "$serial booted"
-          }
-          adb start-server >/dev/null 2>&1 || true
-          start_emulator gm 5554
-          wait_booted emulator-5554 "$GITHUB_WORKSPACE/gm-emulator.log" || exit 1
-          start_emulator lawyer 5556
-          wait_booted emulator-5556 "$GITHUB_WORKSPACE/lawyer-emulator.log" || exit 1
-          adb devices
-          timeout 1800 bash harness/tools/office-loop/two-sides.sh
-      - name: What the lawyer phone called
-        if: always()
-        run: |
-          set -uo pipefail
-          adb -s emulator-5556 logcat -d > "$GITHUB_WORKSPACE/lawyer-logcat.txt" 2>/dev/null || true
-          echo "--- every host the lawyer app addressed ---" | tee "$GITHUB_WORKSPACE/lawyer-calls.txt"
-          grep -oE 'https?://[0-9a-zA-Z._:-]+[^" ]*' "$GITHUB_WORKSPACE/lawyer-logcat.txt" | sort | uniq -c | sort -rn | head -30 | tee -a "$GITHUB_WORKSPACE/lawyer-calls.txt" || true
-          echo "--- office paths (must be empty) ---" | tee -a "$GITHUB_WORKSPACE/lawyer-calls.txt"
-          grep -E '/api/access/(whoami|pairing-token|claim-owner)|/api/sync' "$GITHUB_WORKSPACE/lawyer-logcat.txt" | head -20 | tee -a "$GITHUB_WORKSPACE/lawyer-calls.txt" || true
-          adb -s emulator-5554 logcat -d > "$GITHUB_WORKSPACE/gm-logcat.txt" 2>/dev/null || true
+            [ "$BOOTED" = "1" ] || { echo "::error::lawyer emulator did not finish booting"; tail -40 "$GITHUB_WORKSPACE/lawyer-emulator.log"; exit 1; }
+            adb -s emulator-5556 shell settings put global window_animation_scale 0 || true
+            adb -s emulator-5556 shell settings put global transition_animation_scale 0 || true
+            adb -s emulator-5556 shell settings put global animator_duration_scale 0 || true
+            echo "--- phones ---"; adb devices
+
+            timeout 1500 bash harness/tools/office-loop/two-sides.sh
+            RC=$?
+            echo "--- lawyer logcat ---"
+            timeout 90 adb -s emulator-5556 logcat -d > "$GITHUB_WORKSPACE/lawyer-logcat.txt" 2>/dev/null || true
+            timeout 90 adb -s emulator-5554 logcat -d > "$GITHUB_WORKSPACE/gm-logcat.txt" 2>/dev/null || true
+            echo "--- every host the lawyer app addressed ---"
+            grep -oE 'https?://[0-9a-zA-Z._:-]+[^" ]*' "$GITHUB_WORKSPACE/lawyer-logcat.txt" 2>/dev/null | sort | uniq -c | sort -rn | head -30 || true
+            echo "--- office paths (must be empty) ---"
+            grep -E '/api/access/(whoami|pairing-token|claim-owner)|/api/sync' "$GITHUB_WORKSPACE/lawyer-logcat.txt" 2>/dev/null | head -20 || true
+            exit $RC
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: relay-two-sides
           path: |
             evidence/
-            lawyer-calls.txt
             lawyer-logcat.txt
             gm-logcat.txt
-            *-emulator.log
+            lawyer-emulator.log
           retention-days: 7
