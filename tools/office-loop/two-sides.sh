@@ -146,19 +146,15 @@ printf '%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pa
 adb -s "$LAWYER" push /tmp/wakeel-9001.pdf /sdcard/Download/wakeel-9001.pdf >/dev/null || { echo "::error::could not push the PDF"; exit 1; }
 adb -s "$LAWYER" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/wakeel-9001.pdf >/dev/null 2>&1 || true
 
-# تشخيص: هل اللمس بيوصل للشاشة الرئيسية أصلًا؟ بنلمس زرار معروف («+ قيد جلسة
-# بالرول») وبنصوّر — لو اتفتح شيت، اللمس شغال والمشكلة في الهدف؛ لو ما اتفتحش،
-# فيه طبقة بتمنع اللمس على الشاشة دي.
+# تشخيص: أول لمسة على الشاشة بتتبلع، والتانية هي اللي بتنفّذ. بنلمس الزرار
+# مرتين، بنصوّر (لازم يفتح شيت «قيد جلسة»)، وبعدين نقفل الشيت بـBACK.
 echo "diagnostic: does the home screen take taps?"
 $UI "$LAWYER" press2 540 620
 sleep 3
 shot "$LAWYER" diag-session-tap
 adb -s "$LAWYER" shell input keyevent 4 >/dev/null 2>&1 || true
-sleep 1
-$UI "$LAWYER" press 327 197
-sleep 3
-shot "$LAWYER" diag-chip-tap
-$UI "$LAWYER" all | head -25
+sleep 2
+shot "$LAWYER" diag-closed
 
 # شجرة الـWebView على شاشة الرئيسية ساعات بترجع فاضية تمامًا (الجذر بس)،
 # فكل لمسة ليها بديل بإحداثي مقاس من الإطار. اللمس بالعنوان الأول دايمًا.
@@ -174,5 +170,13 @@ SYNC_BTN_X=364
 SYNC_BTN_Y=197
 $UI "$LAWYER" press2 "$SYNC_BTN_X" "$SYNC_BTN_Y"
 sleep 4
+if ! $UI "$LAWYER" wait "المستخدمون والمزامنة" 6 >/dev/null 2>&1; then
+  echo "sync button did not open it — trying the drawer"
+  $UI "$LAWYER" press2 "$MENU_X" "$MENU_Y"
+  sleep 3
+  shot "$LAWYER" lawyer-menu
+  $UI "$LAWYER" tap "المستخدمون والمزامنة" 15 || $UI "$LAWYER" press2 540 1742
+  sleep 3
+fi
 shot "$LAWYER" lawyer-sync
 echo "sync screen texts:"; $UI "$LAWYER" all | head -40
