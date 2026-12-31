@@ -104,6 +104,17 @@ for attempt in 1 2 3; do
   shot "$GM" gm-sync
 done
 if [ -z "$QR_PAYLOAD" ]; then
+  # الفك على الإطار الكامل ممكن يفشل على شاشة 1080 عرض. بناخد مكان عنصر
+  # الـQR من الصفحة نفسها، نقصّه من الإطار، ونكبّره قبل ما نفكّه.
+  echo "QR element: $($CDP_GM eval '(function(){var i=document.querySelector("[data-relay-qr]");if(!i)return "no-qr-element";var r=i.getBoundingClientRect();return "img "+Math.round(r.width)+"x"+Math.round(r.height)+" at "+Math.round(r.left)+","+Math.round(r.top);})()' 2>&1 | head -1)"
+  RECT=$($CDP_GM eval '(function(){var i=document.querySelector("[data-relay-qr]");if(!i)return "";var r=i.getBoundingClientRect();return [r.left,r.top,r.width,r.height,window.innerWidth].map(function(v){return Math.round(v)}).join(",");})()' 2>/dev/null | tr -d '"')
+  echo "QR rect: $RECT"
+  if [ -n "$RECT" ]; then
+    python3 "$(dirname "$0")/qr-crop.py" "$SHOTS/gm-sync.png" "$SHOTS/gm-qr-crop.png" "$RECT" || true
+    QR_PAYLOAD=$(zbarimg --quiet --raw "$SHOTS/gm-qr-crop.png" 2>/dev/null | head -1)
+  fi
+fi
+if [ -z "$QR_PAYLOAD" ]; then
   echo "::error::no QR readable on the GM screen"
   shot "$GM" gm-qr-missing
   exit 1
