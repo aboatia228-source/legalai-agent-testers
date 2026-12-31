@@ -52,7 +52,7 @@ try:
     d=json.load(sys.stdin)
 except Exception:
     sys.exit(1)
-print(d.get('code',''))
+print(d.get('pairingCode') or d.get('code') or '')
 " 2>/dev/null)
   [ -n "$CODE" ] && break
   sleep 2
