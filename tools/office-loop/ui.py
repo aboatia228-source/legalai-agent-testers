@@ -164,6 +164,13 @@ def main():
             time.sleep(0.6)
         print(f"not found: {args[0]}", file=sys.stderr)
         return 3
+    if command == "press2":
+        # لمستين ورا بعض: لو فيه طبقة شفافة بتاكل أول لمسة، التانية بتوصل.
+        press(serial, int(args[0]), int(args[1]))
+        time.sleep(1.2)
+        press(serial, int(args[0]), int(args[1]))
+        print(f"pressed twice {args[0]},{args[1]}")
+        return 0
     if command == "press":
         press(serial, int(args[0]), int(args[1]))
         print(f"pressed {args[0]},{args[1]}")

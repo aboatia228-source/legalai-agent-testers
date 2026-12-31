@@ -150,7 +150,7 @@ adb -s "$LAWYER" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_
 # بالرول») وبنصوّر — لو اتفتح شيت، اللمس شغال والمشكلة في الهدف؛ لو ما اتفتحش،
 # فيه طبقة بتمنع اللمس على الشاشة دي.
 echo "diagnostic: does the home screen take taps?"
-$UI "$LAWYER" press 540 620
+$UI "$LAWYER" press2 540 620
 sleep 3
 shot "$LAWYER" diag-session-tap
 adb -s "$LAWYER" shell input keyevent 4 >/dev/null 2>&1 || true
@@ -172,7 +172,7 @@ tap_or_spot() {
 
 SYNC_BTN_X=364
 SYNC_BTN_Y=197
-tap_or_spot "مزامنة المكتب" "$SYNC_BTN_X" "$SYNC_BTN_Y"
+$UI "$LAWYER" press2 "$SYNC_BTN_X" "$SYNC_BTN_Y"
 sleep 4
 shot "$LAWYER" lawyer-sync
 echo "sync screen texts:"; $UI "$LAWYER" all | head -40
