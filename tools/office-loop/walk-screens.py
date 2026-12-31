@@ -118,11 +118,14 @@ def wait_for_log(pattern, deadline_s):
 def do(action):
     a = action.strip()
     if a == 'start':
-        # Bring the app to the front. Force-stopping first would put it back on the
-        # splash and the office takes longer to load than any sensible settle wait.
-        # بنسجّل رد أمر التشغيل نفسه: launch اللي ما اشتغلش لازم يبان، مش يتقال عنه «اتفتح».
-        out = adb('shell', 'monkey', '-p', PKG, '-c', 'android.intent.category.LAUNCHER', '1')
+        # Bring the app to the front with am start -W: بيرجّع أرقام الإقلاع
+        # (TotalTime/WaitTime) وبنحفظها، عشان «التطبيق بيفتح ببطء» تبقى قياس
+        # مش انطباع. monkey كان بيشتغل بس ما بيرجّعش أي توقيت.
+        out = adb('shell', 'am', 'start', '-W', '-n', f'{PKG}/.MainActivity', t=90)
+        if 'TotalTime' not in out:
+            out = adb('shell', 'monkey', '-p', PKG, '-c', 'android.intent.category.LAUNCHER', '1')
         LAST_START.append(out.strip()[:400])
+        START_TIMING.append(parse_start_timing(out))
         return True
     if a == 'stop':
         adb('shell', 'am', 'force-stop', PKG)
@@ -144,6 +147,22 @@ def do(action):
     return False
 
 LAST_START = []
+START_TIMING = []
+
+def parse_start_timing(out):
+    """أرقام am start -W: TotalTime = لحد أول إطار، WaitTime = لحد ما الأمر رجع."""
+    got = {}
+    for key in ('TotalTime', 'WaitTime', 'LaunchState'):
+        m = re.search(rf'{key}:\s*(\S+)', out)
+        if m:
+            got[key] = m.group(1)
+    return got
+
+def anr_since_app_start():
+    """هل النظام سجّل ANR للتطبيق؟ الدليل من logcat مش من الشاشة."""
+    out = adb('logcat', '-d', '-v', 'brief')
+    m = re.search(rf'ANR in {re.escape(PKG)}.*?Reason:\s*(.+)', out, re.S)
+    return {'seen': m is not None, 'reason': (m.group(1).strip().splitlines()[0][:200] if m else '')}
 
 def slug(s):
     s = re.sub(r'[^\w\u0600-\u06FF-]+', '-', s).strip('-')
@@ -209,7 +228,9 @@ def main():
         print(f'[{i}/{len(targets)}] {name}: {status} pid={pid or "-"} focused={fg or "-"}{(" — " + reason) if reason else ""}', flush=True)
         results.append({'index': i, 'name': name, 'action': action, 'screenshot': path,
                         'status': status, 'reason': reason, 'fingerprint': fp, 'focused': fg,
-                        'pid': pid, 'start_output': LAST_START[-1] if LAST_START else ''})
+                        'pid': pid, 'start_output': LAST_START[-1] if LAST_START else '',
+                        'start_timing': START_TIMING[-1] if START_TIMING else {},
+                        'anr': anr_since_app_start()})
         prev = fp['px']
 
     with open(os.path.join(OUT, 'manifest.json'), 'w', encoding='utf-8') as f:
