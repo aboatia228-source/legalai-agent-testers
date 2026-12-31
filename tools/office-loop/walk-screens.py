@@ -121,14 +121,18 @@ def logcat_has(pattern):
     # الملف ممكن يكون اتكتب قبل ثانية: محاولة واحدة كمان من adb
     return re.search(pattern, adb('logcat', '-d', '-v', 'brief')) is not None
 
-def wait_for_log(pattern, deadline_s):
-    """بنستنى العلامة لحد المهلة، وبنسجّل إنها ما جتش بدل ما نصور أي حاجة."""
+def wait_for_log(pattern, deadline_s, since=0):
+    """بنستنى العلامة لحد المهلة، وبنسجّل إنها ما جتش بدل ما نصور أي حاجة.
+
+    since = طول اللوج قبل خطوة الشاشة دي: علامة من تشغيل سابق في نفس الجلسة
+    ما بتحققش الشرط، وإلا لقطة بعد إعادة الفتح تاخد علامة الإقلاع الأول
+    وتتقبل وهي لسه سبلاش."""
     deadline = time.time() + deadline_s
     while time.time() < deadline:
-        if logcat_has(pattern):
+        if re.search(pattern, logcat_text()[since:]) is not None:
             return True
         time.sleep(1.0)
-    return logcat_has(pattern)
+    return re.search(pattern, logcat_text()[since:]) is not None
 
 def do(action):
     a = action.strip()
@@ -204,6 +208,7 @@ def main():
     expect_app = True
     for i, (name, action, conditions) in enumerate(targets, start=1):
         path = os.path.join(OUT, f'{i:02d}-{slug(name)}.png')
+        log_mark = len(logcat_text())
         ok = do(action)
         a = action.strip()
         if a == 'start':
@@ -216,7 +221,7 @@ def main():
         for cond in conditions:
             if cond.startswith('waitlog:'):
                 pattern = cond[len('waitlog:'):].strip()
-                if not wait_for_log(pattern, STABLE_MS / 1000):
+                if not wait_for_log(pattern, STABLE_MS / 1000, log_mark):
                     log_missing = f'log marker "{pattern}" never appeared within {STABLE_MS} ms'
         fp = capture(path)
         fg = focused_package()
