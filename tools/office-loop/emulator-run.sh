@@ -52,6 +52,22 @@ if [ "$RELAY_PORT" != "0" ]; then
   echo "--- relay health from outside the device ---"
   cat "$GITHUB_WORKSPACE/evidence/relay-health.json" 2>/dev/null || echo "no answer"
   echo
+
+  # كود الربط بيظهر على شاشة المدير العام بس، ومابيتخدمش على الشبكة. الفحص
+  # بيقراه من مخزن التطبيق نفسه (build قابل للتصحيح: run-as) وبيجرّب الربط
+  # بيه من برّه الجهاز — يعني نفس المسار اللي المحامي بيمشيه.
+  CODE=$(adb shell run-as "$APP_ID" cat files/relay-state.json 2>/dev/null \
+    | python3 -c "import json,sys;print(json.load(sys.stdin).get('pairingCode',''))" 2>/dev/null || true)
+  echo "pairing code read from the device store: ${CODE:0:3}-XXXX"
+  if [ -n "$CODE" ]; then
+    curl -s -m 8 -X POST "http://127.0.0.1:$RELAY_PORT/api/relay/pair" \
+      -H 'content-type: application/json' \
+      -d "{\"code\":\"$CODE\",\"deviceName\":\"جهاز الفحص\"}" \
+      -o "$GITHUB_WORKSPACE/evidence/relay-pair.json" 2>/dev/null || true
+    echo "--- pair answer ---"
+    cat "$GITHUB_WORKSPACE/evidence/relay-pair.json" 2>/dev/null || echo "no answer"
+    echo
+  fi
 fi
 echo "walker exit: $WALK"
 
