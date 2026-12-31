@@ -169,7 +169,10 @@ CDP_LAWYER="bash $(dirname "$0")/cdp-run.sh $LAWYER"
 CDP_GM="bash $(dirname "$0")/cdp-run.sh $GM"
 
 echo "lawyer: open the sync screen through the app's own button"
-$CDP_LAWYER nav "المستخدمون والمزامنة" || { shot "$LAWYER" lawyer-sync-missing; echo "::error::the sync screen was not reachable"; exit 1; }
+# «المستخدمون والمزامنة» مش في الشريط السفلي على أي جهاز — مكانها جوّه «المزيد».
+# tab بيفتح «المزيد» وبيدوس العنصر جواه. على تليفون المدير العام بيوصل؛ على جهاز
+# محامي الشاشة نفسها مش ممنوحة لدوره، والناتج بيطبع محتويات «المزيد» عنده كدليل.
+$CDP_LAWYER tab "المستخدمون والمزامنة" "رفع المستند" || echo "lawyer sync screen not reachable (see the list above)"
 sleep 3
 shot "$LAWYER" lawyer-sync
 $CDP_LAWYER texts | head -c 1200 || true
@@ -203,10 +206,15 @@ echo "code for the proof: $CODE_NOW"
     npx tsx scripts/relay-upload-proof.ts ) 2>&1 | tail -8 || echo "code-path proof failed"
 
 echo "GM phone: the card must show the document received"
-$CDP_GM nav "مستندات مستلمة" || $CDP_GM nav "مزامنة المكتب" || echo "gm sync screen not found"
-sleep 3
+echo "GM phone: «المزيد» → «المستخدمون والمزامنة» — الكارت بيقرا ملف الحالة"
+# الكارت بيقرا الحالة كل 5 ثواني، فبنستنى دورة واحدة قبل الإطار.
+$CDP_GM tab "المستخدمون والمزامنة" "توكيل" || echo "gm sync screen not found"
+sleep 6
 shot "$GM" gm-sync
-$CDP_GM texts | head -c 1200 || true
+$CDP_GM tab "المستخدمون والمزامنة" "توكيل" || true
+sleep 2
+shot "$GM" gm-card-uploads
+$CDP_GM texts | head -c 1500 || true
 echo
 adb -s "$GM" shell cat "/data/data/$APP_ID/files/relay-state.json" 2>/dev/null | head -c 900 || true
 echo

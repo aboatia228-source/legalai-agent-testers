@@ -9,6 +9,7 @@
  * الاستخدام:
  *   node cdp.js <port> eval "<js>"
  *   node cdp.js <port> click "<نص الزرار>"
+ *   node cdp.js <port> tab "<نص الشاشة>" ["<نص لازم يظهر بعدها>"]
  *   node cdp.js <port> setfile "<مسار الملف على الجهاز>" ["<اسم الحقل>"]
  *   node cdp.js <port> texts
  */
@@ -119,6 +120,51 @@ async function evaluate(client, expression) {
           if (hits.length) return 'opened at ' + i + ' of ' + navs.length;
         }
         return 'not-found in ' + navs.length + ' nav items';
+      })()`;
+      console.log(await evaluate(client, script));
+    } else if (command === 'tab') {
+      // التنقل الحقيقي في البرنامج: الشريط السفلي فيه سبعة أو تمانية أقسام
+      // بس، والباقي جوّه «المزيد». الشاشات زي «المستخدمون والمزامنة» مش في
+      // الشريط خالص، فالدوران على أزرار الـnav لوحده ما بيوصلهاش أبداً.
+      const needle = JSON.stringify(args[0]);
+      const verify = JSON.stringify(args[1] || '');
+      const script = `(async function(){
+        var needle = ${needle};
+        var verify = ${verify};
+        function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+        function fire(el){
+          ['pointerdown','mousedown','pointerup','mouseup','click'].forEach(function(t){
+            var Ctor = t.indexOf('pointer') === 0 ? PointerEvent : MouseEvent;
+            el.dispatchEvent(new Ctor(t, {bubbles: true, cancelable: true, view: window}));
+          });
+        }
+        function shown(el){ var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && el.offsetParent !== null; }
+        function all(sel){ return Array.prototype.slice.call(document.querySelectorAll(sel)).filter(shown); }
+        function withText(sel){ return all(sel).filter(function(n){ return (n.innerText || n.textContent || '').indexOf(needle) !== -1; })[0]; }
+        var hit = withText('nav.app-bottombar button');
+        if (hit) {
+          fire(hit);
+          await sleep(900);
+        } else {
+          var dialog = document.querySelector('[role=dialog]');
+          if (!dialog) {
+            var more = all('nav.app-bottombar button').filter(function(n){ return (n.innerText || '').indexOf('المزيد') !== -1; })[0];
+            if (!more) return 'no-more-button';
+            fire(more);
+            await sleep(1000);
+            dialog = document.querySelector('[role=dialog]');
+          }
+          if (!dialog) return 'more-did-not-open';
+          hit = withText('[role=dialog] button');
+          if (!hit) return 'not-in-more:' + (dialog.innerText || '').replace(/\\n+/g, ' | ').slice(0, 400);
+          fire(hit);
+          await sleep(1400);
+        }
+        var out = 'opened';
+        if (verify) {
+          out += (document.body.innerText || '').indexOf(verify) !== -1 ? ' +verified' : ' +missing:' + verify;
+        }
+        return out;
       })()`;
       console.log(await evaluate(client, script));
     } else if (command === 'setfile') {
