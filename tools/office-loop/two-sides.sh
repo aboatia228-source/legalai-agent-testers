@@ -104,7 +104,7 @@ fill_field() {
   local label="$1" value="$2" y="$3"
   if ! $UI "$LAWYER" tapbelow "$label" 95 2>/dev/null; then
     echo "label '$label' not in the tree — tapping the measured spot"
-    adb -s "$LAWYER" shell input swipe 540 "$y" 540 "$y" 60
+    $UI "$LAWYER" press 540 "$y"
   fi
   sleep 2
   clear_field
@@ -122,7 +122,7 @@ shot "$LAWYER" lawyer-gate-filled
 # والكيبورد لسه بيقفل). بنلمسه بالعنوان، ولو مش موجود بالإحداثي المقاس من إطار
 # الشاشة — والنتيجة هي اللي بتحكم: البوابة تقفل أو رسالة خطأ تظهر.
 GATE_PAIR_Y=1269
-$UI "$LAWYER" tapbutton "اربط وادخل" 20 || adb -s "$LAWYER" shell input swipe 540 "$GATE_PAIR_Y" 540 "$GATE_PAIR_Y" 60
+$UI "$LAWYER" tapbutton "اربط وادخل" 20 || $UI "$LAWYER" press 540 "$GATE_PAIR_Y"
 sleep 3
 shot "$LAWYER" lawyer-after-pair-tap
 # الزرار بيكتب «بيربط…» وهو شغال، فاختفاء نصه مش دليل على النجاح. اللي بنستناه
@@ -150,12 +150,12 @@ adb -s "$LAWYER" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_
 # بالرول») وبنصوّر — لو اتفتح شيت، اللمس شغال والمشكلة في الهدف؛ لو ما اتفتحش،
 # فيه طبقة بتمنع اللمس على الشاشة دي.
 echo "diagnostic: does the home screen take taps?"
-adb -s "$LAWYER" shell input swipe 540 620 540 620 60
+$UI "$LAWYER" press 540 620
 sleep 3
 shot "$LAWYER" diag-session-tap
 adb -s "$LAWYER" shell input keyevent 4 >/dev/null 2>&1 || true
 sleep 1
-adb -s "$LAWYER" shell input swipe 327 197 327 197 60
+$UI "$LAWYER" press 327 197
 sleep 3
 shot "$LAWYER" diag-chip-tap
 $UI "$LAWYER" all | head -25
@@ -167,7 +167,7 @@ tap_or_spot() {
   if $UI "$LAWYER" tapbutton "$label" 6 2>/dev/null; then return 0; fi
   if $UI "$LAWYER" tap "$label" 4 2>/dev/null; then return 0; fi
   echo "tree has no '$label' — tapping the measured spot $x,$y"
-  adb -s "$LAWYER" shell input tap "$x" "$y"
+  $UI "$LAWYER" press "$x" "$y"
 }
 
 SYNC_BTN_X=364

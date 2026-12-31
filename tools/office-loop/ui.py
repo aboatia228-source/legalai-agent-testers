@@ -108,11 +108,20 @@ def find_class(serial, needle, widget):
     return hits[0]
 
 
+def press(serial, x, y):
+    """لمسة واحدة حقيقية: DOWN ثم UP.
+
+    جرّبنا `input tap` فطلع ضغطة طويلة بتحدد نص، و`input swipe` بنفس النقطة
+    ما فتحش الشيت. الأقرب للtouch الحقيقي هو motionevent.
+    """
+    down = adb(serial, "shell", "input", "motionevent", "DOWN", str(x), str(y))
+    adb(serial, "shell", "input", "motionevent", "UP", str(x), str(y))
+    if "Error" in (down.stderr or "") or "Unknown" in (down.stderr or ""):
+        adb(serial, "shell", "input", "swipe", str(x), str(y), str(x), str(y), "80")
+
+
 def tap_node(serial, node, label):
-    # swipe بنفس نقطة البداية والنهاية بمدة قصيرة أوثق من tap في الـWebView:
-    # tap أحيانًا بيوصل كضغطة طويلة، فالـWebView بيعمل تحديد نص بدل ما يضغط
-    # الزرار (شوفنا الكلمة بتتظلل والنقر ما بيحصلش).
-    adb(serial, "shell", "input", "swipe", str(node["x"]), str(node["y"]), str(node["x"]), str(node["y"]), "60")
+    press(serial, node["x"], node["y"])
     print(f'tapped {label!r} at {node["x"]},{node["y"]} ({node["w"]}x{node["h"]} {node["cls"].split(".")[-1]})')
     return 0
 
@@ -149,12 +158,16 @@ def main():
             hit = find(serial, args[0])
             if hit:
                 x, y = hit["x"], hit["y"] + offset
-                adb(serial, "shell", "input", "swipe", str(x), str(y), str(x), str(y), "60")
+                press(serial, x, y)
                 print(f'tapped below {args[0]!r} at {x},{y}')
                 return 0
             time.sleep(0.6)
         print(f"not found: {args[0]}", file=sys.stderr)
         return 3
+    if command == "press":
+        press(serial, int(args[0]), int(args[1]))
+        print(f"pressed {args[0]},{args[1]}")
+        return 0
     if command in ("tapbutton", "tapfield"):
         widget = "Button" if command == "tapbutton" else "EditText"
         timeout = float(args[1]) if len(args) > 1 else 30
