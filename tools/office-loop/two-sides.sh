@@ -146,6 +146,20 @@ printf '%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pa
 adb -s "$LAWYER" push /tmp/wakeel-9001.pdf /sdcard/Download/wakeel-9001.pdf >/dev/null || { echo "::error::could not push the PDF"; exit 1; }
 adb -s "$LAWYER" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/wakeel-9001.pdf >/dev/null 2>&1 || true
 
+# تشخيص: هل اللمس بيوصل للشاشة الرئيسية أصلًا؟ بنلمس زرار معروف («+ قيد جلسة
+# بالرول») وبنصوّر — لو اتفتح شيت، اللمس شغال والمشكلة في الهدف؛ لو ما اتفتحش،
+# فيه طبقة بتمنع اللمس على الشاشة دي.
+echo "diagnostic: does the home screen take taps?"
+adb -s "$LAWYER" shell input tap 540 620
+sleep 3
+shot "$LAWYER" diag-session-tap
+adb -s "$LAWYER" shell input keyevent 4 >/dev/null 2>&1 || true
+sleep 1
+adb -s "$LAWYER" shell input tap 327 197
+sleep 3
+shot "$LAWYER" diag-chip-tap
+$UI "$LAWYER" all | head -25
+
 # شجرة الـWebView على شاشة الرئيسية ساعات بترجع فاضية تمامًا (الجذر بس)،
 # فكل لمسة ليها بديل بإحداثي مقاس من الإطار. اللمس بالعنوان الأول دايمًا.
 tap_or_spot() {
