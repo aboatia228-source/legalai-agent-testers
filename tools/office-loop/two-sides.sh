@@ -46,6 +46,16 @@ stub_scan() {
   bash "$(dirname "$0")/cdp-run.sh" "$serial" eval "$js"
 }
 
+say "wait until both emulators are up and answering adb"
+for serial in "$GM" "$LAWYER"; do
+  adb -s "$serial" wait-for-device || true
+  for i in $(seq 1 90); do
+    [ "$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break
+    sleep 2
+  done
+  echo "$serial boot_completed=$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+done
+
 say "install the same APK on both phones"
 for serial in "$GM" "$LAWYER"; do
   adb -s "$serial" install -r "$GITHUB_WORKSPACE/app.apk" >/dev/null || { echo "::error::install failed on $serial"; exit 1; }
@@ -54,7 +64,14 @@ done
 
 say "GM phone: answer «تليفون المدير العام» and let the relay server come up"
 adb -s "$GM" shell am start -W -n "$APP_ACTIVITY" >/dev/null
-$UI "$GM" tapbutton "تليفون المدير العام" 60 || { shot "$GM" gm-role-fail; exit 1; }
+$UI "$GM" tapbutton "تليفون المدير العام" 60 || {
+  # المحاكي ساعات بيقعد يفتح التطبيق بعد الفحص الأول: محاولة تانية قبل الفشل.
+  shot "$GM" gm-role-retry
+  sleep 8
+  adb -s "$GM" shell am start -W -n "$APP_ACTIVITY" >/dev/null 2>&1 || true
+  sleep 6
+  $UI "$GM" tapbutton "تليفون المدير العام" 90 || { shot "$GM" gm-role-fail; echo "::error::the GM role question never appeared"; exit 1; }
+}
 $UI "$GM" gone "أول فتح" 60 || { shot "$GM" gm-role-stuck; echo "::error::the GM role question was not answered"; exit 1; }
 echo "GM role answered"
 sleep 2
