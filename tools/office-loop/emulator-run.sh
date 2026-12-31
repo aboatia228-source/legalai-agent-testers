@@ -105,6 +105,12 @@ echo "walker exit: $WALK"
 sleep 1
 pkill -f 'adb logcat' >/dev/null 2>&1 || true
 kill "$LOGCAT_PID" >/dev/null 2>&1 || true
+# مخزن الأعطال لوحده: تطبيق بيتقتل بإشارة 9 مش بيسيب أثر في اللوج العادي،
+# وساعتها بنحتاج نشوف هل النظام سجّل عطل/ANR/نفاد ذاكرة.
+adb logcat -b crash -d > "$GITHUB_WORKSPACE/evidence/logcat-crash.txt" 2>&1 || true
+adb shell cat /proc/meminfo > "$GITHUB_WORKSPACE/evidence/meminfo.txt" 2>&1 || true
+adb shell dumpsys activity processes 2>/dev/null | grep -iE 'legalai|killed|died' > "$GITHUB_WORKSPACE/evidence/processes.txt" 2>&1 || true
+
 if [ -f "$GITHUB_WORKSPACE/evidence/logcat.txt" ]; then
   echo "logcat lines: $(wc -l < "$GITHUB_WORKSPACE/evidence/logcat.txt")"
   echo "--- app process lines ---"
