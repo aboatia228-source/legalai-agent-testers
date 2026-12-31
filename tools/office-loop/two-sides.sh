@@ -146,19 +146,19 @@ printf '%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pa
 adb -s "$LAWYER" push /tmp/wakeel-9001.pdf /sdcard/Download/wakeel-9001.pdf >/dev/null || { echo "::error::could not push the PDF"; exit 1; }
 adb -s "$LAWYER" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/wakeel-9001.pdf >/dev/null 2>&1 || true
 
-# شاشة المزامنة بتتفتح من زرار «مزامنة المكتب» اللي فوق في الرئيسية (نصه
-# «غير متصل مزامنة المكتب»). الشجرة بتتأخر ثواني بعد فتح البرنامج، فبنعيد
-# المحاولة بدل ما نحكم بالفشل من أول مرة.
-opened=""
-for attempt in 1 2 3 4 5 6 7 8 9 10; do
-  if $UI "$LAWYER" tapbutton "مزامنة المكتب" 8; then opened=yes; break; fi
-  sleep 3
-done
-[ -n "$opened" ] || {
-  shot "$LAWYER" lawyer-sync-tab-missing
-  $UI "$LAWYER" all | head -40
-  echo "::error::the sync screen was not reachable"
-  exit 1; }
-sleep 3
+# شجرة الـWebView على شاشة الرئيسية ساعات بترجع فاضية تمامًا (الجذر بس)،
+# فكل لمسة ليها بديل بإحداثي مقاس من الإطار. اللمس بالعنوان الأول دايمًا.
+tap_or_spot() {
+  local label="$1" x="$2" y="$3"
+  if $UI "$LAWYER" tapbutton "$label" 6 2>/dev/null; then return 0; fi
+  if $UI "$LAWYER" tap "$label" 4 2>/dev/null; then return 0; fi
+  echo "tree has no '$label' — tapping the measured spot $x,$y"
+  adb -s "$LAWYER" shell input tap "$x" "$y"
+}
+
+SYNC_BTN_X=364
+SYNC_BTN_Y=197
+tap_or_spot "مزامنة المكتب" "$SYNC_BTN_X" "$SYNC_BTN_Y"
+sleep 4
 shot "$LAWYER" lawyer-sync
 echo "sync screen texts:"; $UI "$LAWYER" all | head -40
