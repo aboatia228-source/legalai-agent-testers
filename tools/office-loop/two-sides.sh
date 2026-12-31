@@ -149,23 +149,23 @@ adb -s "$LAWYER" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_
 # فحص إصلاح التركيز: لمسة واحدة على «+ قيد جلسة بالرول» لازم تفتح الشيت من
 # أول مرة. قبل الإصلاح كانت أول لمسة بتتصرف على إنها إدخال تركيز.
 echo "focus check: one press on the session button"
-$UI "$LAWYER" press 540 620
+$UI "$LAWYER" press2 540 620
 sleep 4
 shot "$LAWYER" focus-single-press
 # نقفل الشيت بزرار الإغلاق (X) مش بزرار الرجوع: الرجوع بيطلّع من التطبيق لو
 # مفيش حاجة مقفولة، وشوفناه بيوصل للّانشر.
-$UI "$LAWYER" press 141 449
+$UI "$LAWYER" press2 141 449
 sleep 2
 
 # شاشة «المستخدمون والمزامنة» من الدرج (الهامبرجر تحت على الشمال).
 MENU_X=72
 MENU_Y=2088
 echo "opening the drawer"
-$UI "$LAWYER" press "$MENU_X" "$MENU_Y"
+$UI "$LAWYER" press2 "$MENU_X" "$MENU_Y"
 sleep 3
 shot "$LAWYER" lawyer-drawer
 $UI "$LAWYER" all | head -30
-$UI "$LAWYER" tap "المستخدمون والمزامنة" 20 || $UI "$LAWYER" tapbutton "المستخدمون والمزامنة" 20 || {
+$UI "$LAWYER" tap "المستخدمون والمزامنة" 15 || $UI "$LAWYER" tapbutton "المستخدمون والمزامنة" 15 || $UI "$LAWYER" press2 540 1742 || {
   shot "$LAWYER" lawyer-sync-missing
   $UI "$LAWYER" all | head -30
   echo "::error::the sync screen was not reachable from the drawer"
