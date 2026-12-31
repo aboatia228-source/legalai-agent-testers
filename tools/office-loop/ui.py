@@ -109,7 +109,10 @@ def find_class(serial, needle, widget):
 
 
 def tap_node(serial, node, label):
-    adb(serial, "shell", "input", "tap", str(node["x"]), str(node["y"]))
+    # swipe بنفس نقطة البداية والنهاية بمدة قصيرة أوثق من tap في الـWebView:
+    # tap أحيانًا بيوصل كضغطة طويلة، فالـWebView بيعمل تحديد نص بدل ما يضغط
+    # الزرار (شوفنا الكلمة بتتظلل والنقر ما بيحصلش).
+    adb(serial, "shell", "input", "swipe", str(node["x"]), str(node["y"]), str(node["x"]), str(node["y"]), "60")
     print(f'tapped {label!r} at {node["x"]},{node["y"]} ({node["w"]}x{node["h"]} {node["cls"].split(".")[-1]})')
     return 0
 
@@ -146,7 +149,7 @@ def main():
             hit = find(serial, args[0])
             if hit:
                 x, y = hit["x"], hit["y"] + offset
-                adb(serial, "shell", "input", "tap", str(x), str(y))
+                adb(serial, "shell", "input", "swipe", str(x), str(y), str(x), str(y), "60")
                 print(f'tapped below {args[0]!r} at {x},{y}')
                 return 0
             time.sleep(0.6)
