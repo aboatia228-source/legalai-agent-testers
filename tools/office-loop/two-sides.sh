@@ -146,11 +146,18 @@ printf '%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pa
 adb -s "$LAWYER" push /tmp/wakeel-9001.pdf /sdcard/Download/wakeel-9001.pdf >/dev/null || { echo "::error::could not push the PDF"; exit 1; }
 adb -s "$LAWYER" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/wakeel-9001.pdf >/dev/null 2>&1 || true
 
-# شجرة الشاشة الرئيسية مش بتعرّض النصوص (WebView)، فبنلمس أيقونة المستخدمين من
-# مكانها المقاس في الإطار، وبعدها بنقرا الشجرة لو ظهرت.
-SYNC_ICON_X=792
-SYNC_ICON_Y=2088
-$UI "$LAWYER" tapbutton "المستخدمون والمزامنة" 15 || $UI "$LAWYER" tap "المزامنة" 10 || adb -s "$LAWYER" shell input tap "$SYNC_ICON_X" "$SYNC_ICON_Y"
-sleep 4
+# شجرة الشاشة الرئيسية مش بتعرّض النصوص (WebView)، وشاشة المزامنة مش في الشريط
+# السفلي — بتتفتح من القائمة (الهامبرجر تحت على الشمال).
+MENU_X=72
+MENU_Y=2088
+adb -s "$LAWYER" shell input tap "$MENU_X" "$MENU_Y"
+sleep 3
+shot "$LAWYER" lawyer-menu
+$UI "$LAWYER" tap "المستخدمون والمزامنة" 25 || $UI "$LAWYER" tapbutton "المستخدمون والمزامنة" 25 || {
+  shot "$LAWYER" lawyer-sync-tab-missing
+  $UI "$LAWYER" all | head -40
+  echo "::error::the sync screen was not reachable from the menu"
+  exit 1; }
+sleep 3
 shot "$LAWYER" lawyer-sync
 echo "sync screen texts:"; $UI "$LAWYER" all | head -40
