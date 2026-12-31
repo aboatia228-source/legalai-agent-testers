@@ -87,13 +87,39 @@ shot "$LAWYER" lawyer-gate
 echo "gate texts:"; $UI "$LAWYER" dump | head -30
 
 say "lawyer phone: type the GM address and the code, then pair"
-$UI "$LAWYER" tapfield "192.168.1.20:8099" 10 || $UI "$LAWYER" tapbelow "عنوان تليفون المدير العام" 95 || { shot "$LAWYER" lawyer-addr-missing; exit 1; }
-$UI "$LAWYER" type "10.0.2.2:$BRIDGE_PORT"
-sleep 1
+# الكتابة على تليفون حقيقي فيها مرحلتين بتوقعا مع بعض: الكيبورد بيتفتح بعد
+# اللمسة بكسر ثانية (فأول حرفين بيضيعوا)، والشجرة بتبقى مش متاحة والكيبورد
+# مفتوح (فالبحث بيرجع «مش موجود» وهو موجود). بنفتح الخانة، نستنى، نكتب، نقفل
+# الكيبورد، وبعدين نتأكد من القيمة اللي على الشاشة ونكمّل الناقص.
+fill_field() {
+  local label="$1" value="$2" pattern="$3"
+  $UI "$LAWYER" tapfield "$4" 8 >/dev/null 2>&1 || $UI "$LAWYER" tapbelow "$label" 95 || return 1
+  sleep 2
+  adb -s "$LAWYER" shell input keyevent 123 >/dev/null 2>&1 || true
+  $UI "$LAWYER" type "$value"
+  sleep 1
+  for attempt in 1 2 3; do
+    local have
+    have=$($UI "$LAWYER" dump | grep -oE "$pattern" | head -1)
+    if [ "$have" = "$value" ]; then
+      echo "field '$label' holds $value"
+      break
+    fi
+    local rest="$value"
+    case "$value" in
+      "$have"*) rest="${value#$have}" ;;
+    esac
+    echo "field '$label' holds '$have' — typing the rest: '$rest'"
+    $UI "$LAWYER" type "$rest"
+    sleep 1
+  done
+  adb -s "$LAWYER" shell input keyevent 4 >/dev/null 2>&1 || true   # اقفل الكيبورد
+  sleep 1
+}
+
+fill_field "عنوان تليفون المدير العام" "10.0.2.2:$BRIDGE_PORT" '10\.0\.2\.2[:0-9]*' "192.168.1.20:8099" || { shot "$LAWYER" lawyer-addr-missing; exit 1; }
 shot "$LAWYER" lawyer-addr-typed
-$UI "$LAWYER" tapfield "ABC-123" 10 || $UI "$LAWYER" tapbelow "كود الربط" 95 || { shot "$LAWYER" lawyer-code-missing; exit 1; }
-$UI "$LAWYER" type "$CODE"
-sleep 1
+fill_field "كود الربط" "$CODE" '[A-Z0-9]{3}-[A-Z0-9]{3}' "ABC-123" || { shot "$LAWYER" lawyer-code-missing; exit 1; }
 shot "$LAWYER" lawyer-gate-filled
 $UI "$LAWYER" tapbutton "اربط وادخل" 30 || { shot "$LAWYER" lawyer-pair-button-missing; exit 1; }
 $UI "$LAWYER" gone "اربط وادخل" 90 || { shot "$LAWYER" lawyer-pair-stuck; echo "::error::the lawyer phone did not get past the gate"; exit 1; }
