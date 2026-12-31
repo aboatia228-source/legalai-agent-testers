@@ -100,11 +100,26 @@ def app_pid():
     """PID العملية نفسها: لو رجعت فاضية يبقى التطبيق مش شغال أصلًا."""
     return adb('shell', 'pidof', PKG).strip()
 
+def logcat_text():
+    """نص اللوج من الملف اللي emulator-run.sh بيكتبه، ولو مش موجود من adb.
+
+    قراءة `adb logcat -d` جنب قراءة logcat شغالة على نفس الجهاز بتتخانق
+    أحيانًا وترجع فاضي، والنتيجة تبقى «العلامة ما ظهرتش» وهي ظاهرة في الملف.
+    الملف هو المصدر اللي بنحفظه كدليل، فمنه بنقرا."""
+    path = os.path.join(OUT, 'logcat.txt')
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            return f.read()
+    except Exception:
+        return adb('logcat', '-d', '-v', 'brief')
+
 def logcat_has(pattern):
     """هل السطر ده ظهر في logcat من بداية التشغيل؟ علامات الإقلاع بيكتبها
     التطبيق بنفسه، فهي دليل إن الشاشة اللي بنصورها هي شاشة البرنامج فعلًا."""
-    out = adb('logcat', '-d', '-v', 'brief')
-    return re.search(pattern, out) is not None
+    if re.search(pattern, logcat_text()) is not None:
+        return True
+    # الملف ممكن يكون اتكتب قبل ثانية: محاولة واحدة كمان من adb
+    return re.search(pattern, adb('logcat', '-d', '-v', 'brief')) is not None
 
 def wait_for_log(pattern, deadline_s):
     """بنستنى العلامة لحد المهلة، وبنسجّل إنها ما جتش بدل ما نصور أي حاجة."""
@@ -160,7 +175,7 @@ def parse_start_timing(out):
 
 def anr_since_app_start():
     """هل النظام سجّل ANR للتطبيق؟ الدليل من logcat مش من الشاشة."""
-    out = adb('logcat', '-d', '-v', 'brief')
+    out = logcat_text()
     m = re.search(rf'ANR in {re.escape(PKG)}.*?Reason:\s*(.+)', out, re.S)
     return {'seen': m is not None, 'reason': (m.group(1).strip().splitlines()[0][:200] if m else '')}
 
