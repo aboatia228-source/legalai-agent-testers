@@ -97,6 +97,12 @@ PYBODY
       echo "--- uploads on the phone ---"
       cat "$GITHUB_WORKSPACE/evidence/relay-uploads.json" 2>/dev/null || echo "no answer"
       echo
+      # لقطة بعد الرفع: الكارت بيسأل الخادم كل 5 ثواني، فبعد ما المستند يوصل
+      # الشاشة نفسها بتوريه. بنستنى دورة polling كاملة ونصوّر الشاشة الحالية.
+      sleep 7
+      adb exec-out screencap -p > "$GITHUB_WORKSPACE/evidence/relay-card-after-upload.png" 2>/dev/null || true
+      echo "relay card frame captured after upload"
+
     fi
   fi
 fi
