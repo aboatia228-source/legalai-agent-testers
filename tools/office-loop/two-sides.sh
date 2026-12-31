@@ -187,6 +187,21 @@ shot "$LAWYER" lawyer-upload-result
 $CDP_LAWYER texts | head -c 1200 || true
 echo
 
+# إثبات مسار الكود: نفس الموديولات اللي الكارت بينادي عليها (بناء اسم الملف،
+# الربط، الرفع) بتشتغل على تليفون المدير العام الحقيقي من بره التطبيق.
+echo "code-path proof: upload through the card's own modules"
+CODE_NOW=$(adb -s "$GM" shell cat "/data/app_id_placeholder" 2>/dev/null | head -1)
+CODE_NOW=$(adb -s "$GM" shell cat "/data/data/$APP_ID/files/relay-state.json" 2>/dev/null | python3 -c "import json,sys
+try:
+    d=json.load(sys.stdin)
+except Exception:
+    d={}
+print(d.get('pairingCode',''))")
+echo "code for the proof: $CODE_NOW"
+( cd src/app && RELAY_ADDRESS="http://127.0.0.1:$BRIDGE_PORT" RELAY_CODE="$CODE_NOW" \
+    RELAY_FILE=/tmp/wakeel-9001.pdf RELAY_DOC_TYPE="توكيل" \
+    npx tsx scripts/relay-upload-proof.ts ) 2>&1 | tail -8 || echo "code-path proof failed"
+
 echo "GM phone: the card must show the document received"
 $CDP_GM nav "المستخدمون والمزامنة" || echo "gm sync screen not found"
 sleep 3

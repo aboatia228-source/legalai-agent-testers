@@ -35,6 +35,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { path: harness }
+      - uses: actions/checkout@v4
+        with:
+          repository: aboatia228-source/legalai-relay-architecture
+          ref: main
+          path: src
+          persist-credentials: false
+      - name: Install the app for the code-path proof
+        run: cd src/app && npm ci --no-audit --no-fund
       - name: Download the APK
         env:
           GH_TOKEN: ${{ secrets.APP_REPO_TOKEN || github.token }}
