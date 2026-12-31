@@ -186,6 +186,8 @@ tap_or_spot() {
   $UI "$LAWYER" press "$x" "$y"
 }
 
+MENU_X=72
+MENU_Y=2088
 SYNC_BTN_X=364
 SYNC_BTN_Y=197
 $UI "$LAWYER" press2 "$SYNC_BTN_X" "$SYNC_BTN_Y"
