@@ -40,6 +40,19 @@ sleep 1
 
 python3 "$ROOT/tools/office-loop/walk-screens.py"
 WALK=$?
+
+# خادم الريلاي: هل التليفون فعلًا بيخدم HTTP؟ السؤال من برّه الجهاز، بعد ما
+# الواجهة تكون اختارت وضع المدير العام. ده اللي بيثبت إن المحامي يقدر يكلّم
+# تليفون المدير العام، وإن المنفذ اللي الشاشة بتقوله هو اللي شغال فعلًا.
+RELAY_PORT="${RELAY_PROBE_PORT:-8099}"
+if [ "$RELAY_PORT" != "0" ]; then
+  adb forward "tcp:$RELAY_PORT" "tcp:$RELAY_PORT" >/dev/null 2>&1 || true
+  curl -s -m 8 "http://127.0.0.1:$RELAY_PORT/api/relay/health" \
+    -o "$GITHUB_WORKSPACE/evidence/relay-health.json" 2>/dev/null || true
+  echo "--- relay health from outside the device ---"
+  cat "$GITHUB_WORKSPACE/evidence/relay-health.json" 2>/dev/null || echo "no answer"
+  echo
+fi
 echo "walker exit: $WALK"
 
 sleep 1
