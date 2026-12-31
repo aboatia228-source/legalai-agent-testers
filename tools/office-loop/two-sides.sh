@@ -87,10 +87,11 @@ shot "$LAWYER" lawyer-gate
 echo "gate texts:"; $UI "$LAWYER" dump | head -30
 
 say "lawyer phone: type the GM address and the code, then pair"
-$UI "$LAWYER" tapfield "192.168.1.20:8099" 30 || { shot "$LAWYER" lawyer-addr-missing; exit 1; }
+$UI "$LAWYER" tapfield "192.168.1.20:8099" 10 || $UI "$LAWYER" tapbelow "عنوان تليفون المدير العام" 95 || { shot "$LAWYER" lawyer-addr-missing; exit 1; }
 $UI "$LAWYER" type "10.0.2.2:$BRIDGE_PORT"
 sleep 1
-$UI "$LAWYER" tapfield "ABC-123" 30 || { shot "$LAWYER" lawyer-code-missing; exit 1; }
+shot "$LAWYER" lawyer-addr-typed
+$UI "$LAWYER" tapfield "ABC-123" 10 || $UI "$LAWYER" tapbelow "كود الربط" 95 || { shot "$LAWYER" lawyer-code-missing; exit 1; }
 $UI "$LAWYER" type "$CODE"
 sleep 1
 shot "$LAWYER" lawyer-gate-filled

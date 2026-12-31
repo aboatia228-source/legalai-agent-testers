@@ -137,6 +137,21 @@ def main():
             time.sleep(0.6)
         print(f"not found: {args[0]}", file=sys.stderr)
         return 3
+    if command == "tapbelow":
+        # خانات الإدخال الفاضية مش بتظهر في شجرة الـWebView أصلًا (مفيش EditText)،
+        # فاللمس بيتحسب من العنوان اللي فوقها: نفس العرض، وتحت بمقدار ثابت.
+        offset = int(args[1]) if len(args) > 1 else 95
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            hit = find(serial, args[0])
+            if hit:
+                x, y = hit["x"], hit["y"] + offset
+                adb(serial, "shell", "input", "tap", str(x), str(y))
+                print(f'tapped below {args[0]!r} at {x},{y}')
+                return 0
+            time.sleep(0.6)
+        print(f"not found: {args[0]}", file=sys.stderr)
+        return 3
     if command in ("tapbutton", "tapfield"):
         widget = "Button" if command == "tapbutton" else "EditText"
         timeout = float(args[1]) if len(args) > 1 else 30
