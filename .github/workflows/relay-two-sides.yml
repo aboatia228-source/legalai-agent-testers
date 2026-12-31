@@ -54,6 +54,11 @@ jobs:
           set -uo pipefail
           SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
           export ANDROID_SDK_ROOT="$SDK" ANDROID_HOME="$SDK"
+          # adb و avdmanager و sdkmanager مش على PATH افتراضيًا في السكربت الحر.
+          export PATH="$SDK/platform-tools:$SDK/emulator:$SDK/cmdline-tools/latest/bin:$PATH"
+          for entry in "$SDK/platform-tools" "$SDK/emulator" "$SDK/cmdline-tools/latest/bin"; do
+            echo "$entry" >> "$GITHUB_PATH"
+          done
           IMAGE="system-images;android-33;default;x86_64"
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "$IMAGE" "platforms;android-33" >/dev/null 2>&1 || true
           for avd in gm lawyer; do
