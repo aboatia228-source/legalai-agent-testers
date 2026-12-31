@@ -84,7 +84,10 @@ async function evaluate(client, expression) {
         var hit = nodes.filter(function(n){ return (n.innerText || n.textContent || '').indexOf(needle) !== -1; })[0];
         if (!hit) { return 'not-found'; }
         hit.scrollIntoView({block: 'center'});
-        hit.click();
+        ['pointerdown','mousedown','pointerup','mouseup','click'].forEach(function(t){
+          var Ctor = t.indexOf('pointer') === 0 ? PointerEvent : MouseEvent;
+          hit.dispatchEvent(new Ctor(t, {bubbles: true, cancelable: true, view: window}));
+        });
         return 'clicked:' + (hit.innerText || '').trim().slice(0, 40);
       })()`;
       console.log(await evaluate(client, script));
@@ -100,8 +103,14 @@ async function evaluate(client, expression) {
           var r = el.getBoundingClientRect();
           return r.width > 0 && r.height > 0 && el.offsetParent !== null;
         }
+        function fire(el) {
+          ['pointerdown','mousedown','pointerup','mouseup','click'].forEach(function(t){
+            var Ctor = t.indexOf('pointer') === 0 ? PointerEvent : MouseEvent;
+            el.dispatchEvent(new Ctor(t, {bubbles: true, cancelable: true, view: window}));
+          });
+        }
         for (var i = 0; i < navs.length; i++) {
-          navs[i].click();
+          fire(navs[i]);
           await new Promise(function(r){ setTimeout(r, 700); });
           // النص ممكن يكون موجود في القائمة المخفية، فبنشترط إنه يكون ظاهر فعلاً
           var hits = Array.prototype.slice.call(document.querySelectorAll('*')).filter(function(el){
