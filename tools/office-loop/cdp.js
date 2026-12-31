@@ -157,12 +157,16 @@ const CLICK_MORE_SCRIPT = `(function(){
     var cs = getComputedStyle(el);
     return cs.visibility !== 'hidden' && cs.display !== 'none';
   }
-  var nodes = Array.prototype.slice.call(document.querySelectorAll('button')).filter(shown);
-  var hit = nodes.filter(function(n){ return n.hasAttribute('aria-expanded'); })[0]
-        || nodes.filter(function(n){ return (n.innerText || '').indexOf('المزيد') !== -1; })[0];
+  var hit = document.querySelector('nav.app-bottombar button[aria-expanded]')
+        || document.querySelector('nav button[aria-expanded]');
+  if (!hit) {
+    var nodes = Array.prototype.slice.call(document.querySelectorAll('button')).filter(shown);
+    hit = nodes.filter(function(n){ return (n.innerText || '').indexOf('المزيد') !== -1; })[0];
+  }
   if (!hit) return 'no-more-button';
+  var before = hit.getAttribute('aria-expanded');
   hit.click();
-  return 'clicked-more:before=' + hit.getAttribute('aria-expanded');
+  return 'clicked-more:before=' + before + ':class=' + String(hit.className).slice(0, 40);
 })()`;
 
 /** زرار «المزيد» في الشريط السفلي: بيتعرف عليه بـaria-expanded لأن عنوانه مخفي. */
@@ -173,10 +177,16 @@ const MORE_SCRIPT = `(function(){
     var cs = getComputedStyle(el);
     return cs.visibility !== 'hidden' && cs.display !== 'none';
   }
-  var nodes = Array.prototype.slice.call(document.querySelectorAll('button')).filter(shown);
-  var hit = nodes.filter(function(n){ return n.hasAttribute('aria-expanded'); })[0]
-        || nodes.filter(function(n){ return (n.innerText || '').indexOf('المزيد') !== -1; })[0];
-  if (!hit) return JSON.stringify({ found: false, count: nodes.length });
+  // أول عنصر بـaria-expanded في الصفحة مش بالضرورة «المزيد» (فيه عناصر تانية
+  // بتستخدم نفس الخاصية). الشريط السفلي هو المصدر: nav.app-bottombar.
+  var hit = document.querySelector('nav.app-bottombar button[aria-expanded]')
+        || document.querySelector('nav button[aria-expanded]');
+  if (!hit) {
+    var nodes = Array.prototype.slice.call(document.querySelectorAll('button')).filter(shown);
+    hit = nodes.filter(function(n){ return (n.innerText || '').indexOf('المزيد') !== -1; })[0];
+    if (!hit) return JSON.stringify({ found: false, count: nodes.length });
+  }
+  if (!shown(hit)) return JSON.stringify({ found: false, reason: 'hidden' });
   var r = hit.getBoundingClientRect();
   return JSON.stringify({ found: true, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) });
 })()`;
@@ -282,15 +292,15 @@ const DIALOG_SCRIPT = `(function(){
       console.log(status);
     } else if (command === 'more') {
       // تشخيص فتح «المزيد»: aria-expanded قبل وبعد، والشيت في الـDOM ولا لأ.
-      const before = await evaluate(client, `(function(){var b=document.querySelector('[aria-expanded]');return b?b.getAttribute('aria-expanded'):'none';})()`);
+      const before = await evaluate(client, `(function(){var b=document.querySelector('nav.app-bottombar button[aria-expanded]');return b?b.getAttribute('aria-expanded'):'none';})()`);
       const clicked = await evaluate(client, CLICK_MORE_SCRIPT);
       await sleep(1200);
       const after = await evaluate(client, `JSON.stringify({
-        aria: (function(){var b=document.querySelector('[aria-expanded]');return b?b.getAttribute('aria-expanded'):'none';})(),
+        aria: (function(){var b=document.querySelector('nav.app-bottombar button[aria-expanded]');return b?b.getAttribute('aria-expanded'):'none';})(),
         groups: document.querySelectorAll('.more-groups').length,
         dialogs: document.querySelectorAll('[role=dialog]').length,
         items: document.querySelectorAll('.more-groups__item').length,
-        body: (document.body.innerText||'').replace(/\n+/g,' | ').slice(0,300)
+        body: (document.body.innerText||'').replace(/\\n+/g,' | ').slice(0,300)
       })`);
       console.log('before=' + before + ' ' + clicked + ' after=' + after);
     } else if (command === 'setfile') {
