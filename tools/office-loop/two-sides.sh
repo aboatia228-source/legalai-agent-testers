@@ -39,9 +39,14 @@ shot "$GM" gm-home
 sleep 2
 echo "after answering GM role:"; $UI "$GM" dump | head -20
 shot "$GM" gm-after-role
+# الجهاز ده بيشغّل APK بالإصدار، فـrun-as بيرفض (التطبيق مش debuggable).
+# محاكي AOSP بيسمح بـadb root، وده بيقرا ملف الحالة مباشرة.
+adb -s "$GM" root >/dev/null 2>&1 || true
+sleep 2
+echo "state file:"; adb -s "$GM" shell cat "/data/data/$APP_ID/files/relay-state.json" 2>&1 | head -5
 CODE=""
-for i in $(seq 1 60); do
-  CODE=$(adb -s "$GM" shell run-as "$APP_ID" cat files/relay-state.json 2>/dev/null | python3 -c "
+for i in $(seq 1 30); do
+  CODE=$(adb -s "$GM" shell cat "/data/data/$APP_ID/files/relay-state.json" 2>/dev/null | python3 -c "
 import json,sys
 try:
     d=json.load(sys.stdin)
@@ -53,8 +58,8 @@ print(d.get('code',''))
   sleep 2
 done
 if [ -z "$CODE" ]; then
-  echo "run-as did not give the state file — reading the code from the card on screen"
-  $UI "$GM" tapbutton "المستخدمون والمزامنة" 30 || $UI "$GM" tap "المستخدمون والمزامنة" 30 || true
+  echo "no state file — reading the code from the card on screen"
+  $UI "$GM" tapbutton "مزامنة المكتب" 30 || $UI "$GM" tap "مزامنة المكتب" 30 || true
   sleep 3
   shot "$GM" gm-sync
   CODE=$($UI "$GM" dump | grep -oE '[A-Z0-9]{3}-[A-Z0-9]{3}' | head -1)
@@ -105,7 +110,7 @@ printf '%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pa
 adb -s "$LAWYER" push /tmp/wakeel-9001.pdf /sdcard/Download/wakeel-9001.pdf >/dev/null || { echo "::error::could not push the PDF"; exit 1; }
 adb -s "$LAWYER" shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/wakeel-9001.pdf >/dev/null 2>&1 || true
 
-$UI "$LAWYER" tap "المستخدمون والمزامنة" 30 || { shot "$LAWYER" lawyer-sync-tab-missing; exit 1; }
+$UI "$LAWYER" tapbutton "مزامنة المكتب" 30 || $UI "$LAWYER" tap "مزامنة المكتب" 30 || { shot "$LAWYER" lawyer-sync-tab-missing; exit 1; }
 sleep 2
 shot "$LAWYER" lawyer-sync
 echo "sync screen texts:"; $UI "$LAWYER" dump | head -40
