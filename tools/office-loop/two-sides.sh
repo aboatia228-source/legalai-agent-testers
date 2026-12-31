@@ -29,11 +29,13 @@ done
 
 say "GM phone: answer «تليفون المدير العام» and let the relay server come up"
 adb -s "$GM" shell am start -W -n "$APP_ACTIVITY" >/dev/null
-echo "role screen tree:"; $UI "$GM" all | head -40
 $UI "$GM" tapbutton "تليفون المدير العام" 60 || { shot "$GM" gm-role-fail; exit 1; }
-sleep 1
-$UI "$GM" wait "كود الربط" 30 || { shot "$GM" gm-role-stuck; echo "::error::the GM role question was not answered"; exit 1; }
+# بعد الإجابة التطبيق بيفتح على الرئيسية — مش على الكارت. اللي بنستناه هو
+# اختفاء سؤال الدور، وبعدها الكود من ملف الحالة اللي السيرفر بيكتبه.
+$UI "$GM" gone "أول فتح" 60 || { shot "$GM" gm-role-stuck; echo "::error::the GM role question was not answered"; exit 1; }
 echo "GM role answered"
+sleep 2
+shot "$GM" gm-home
 sleep 2
 echo "after answering GM role:"; $UI "$GM" dump | head -20
 shot "$GM" gm-after-role
@@ -50,7 +52,14 @@ print(d.get('code',''))
   [ -n "$CODE" ] && break
   sleep 2
 done
-[ -n "$CODE" ] || { echo "::error::the GM phone never published a pairing code"; shot "$GM" gm-no-code; exit 1; }
+if [ -z "$CODE" ]; then
+  echo "run-as did not give the state file — reading the code from the card on screen"
+  $UI "$GM" tapbutton "المستخدمون والمزامنة" 30 || $UI "$GM" tap "المستخدمون والمزامنة" 30 || true
+  sleep 3
+  shot "$GM" gm-sync
+  CODE=$($UI "$GM" dump | grep -oE '[A-Z0-9]{3}-[A-Z0-9]{3}' | head -1)
+fi
+[ -n "$CODE" ] || { echo "::error::the GM phone never published a pairing code"; shot "$GM" gm-no-code; $UI "$GM" all | head -40; exit 1; }
 echo "GM pairing code: $CODE"
 
 say "bridge: host port $BRIDGE_PORT -> GM phone 8099"
