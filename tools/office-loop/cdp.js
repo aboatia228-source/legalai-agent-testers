@@ -95,10 +95,19 @@ async function evaluate(client, expression) {
       const script = `(async function(){
         var needle = ${needle};
         var navs = Array.prototype.slice.call(document.querySelectorAll('nav button, nav a, [role=tablist] button'));
+        function visible(el) {
+          if (!el) return false;
+          var r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && el.offsetParent !== null;
+        }
         for (var i = 0; i < navs.length; i++) {
           navs[i].click();
           await new Promise(function(r){ setTimeout(r, 700); });
-          if (document.body.innerText.indexOf(needle) !== -1) return 'opened at ' + i + ' of ' + navs.length;
+          // النص ممكن يكون موجود في القائمة المخفية، فبنشترط إنه يكون ظاهر فعلاً
+          var hits = Array.prototype.slice.call(document.querySelectorAll('*')).filter(function(el){
+            return el.children.length === 0 && (el.textContent || '').indexOf(needle) !== -1 && visible(el);
+          });
+          if (hits.length) return 'opened at ' + i + ' of ' + navs.length;
         }
         return 'not-found in ' + navs.length + ' nav items';
       })()`;

@@ -203,7 +203,7 @@ echo "code for the proof: $CODE_NOW"
     npx tsx scripts/relay-upload-proof.ts ) 2>&1 | tail -8 || echo "code-path proof failed"
 
 echo "GM phone: the card must show the document received"
-$CDP_GM nav "المستخدمون والمزامنة" || echo "gm sync screen not found"
+$CDP_GM nav "مستندات مستلمة" || $CDP_GM nav "مزامنة المكتب" || echo "gm sync screen not found"
 sleep 3
 shot "$GM" gm-sync
 $CDP_GM texts | head -c 1200 || true
